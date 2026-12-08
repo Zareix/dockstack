@@ -130,7 +130,7 @@ func (s *Stacks) ValidateComposeContent(ctx context.Context, stackName, compose 
 		diags.Validation.Errors = append(diags.Validation.Errors, "failed to prepare validation")
 		return diags
 	}
-	defer os.Remove(envFile.Name())
+	defer func() { _ = os.Remove(envFile.Name()) }()
 	if env != nil {
 		_, _ = envFile.WriteString(*env)
 	}
