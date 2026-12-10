@@ -17,7 +17,7 @@
     "fumadocs-core": "16.20.1",
     "fumadocs-mdx": "15.6.6",
     "fumadocs-openapi": "^12.6.12",
-    "fumadocs-ui": "npm:@fumadocs/base-ui@16.20.1",
+    "fumadocs-ui": "npm:@fumadocs/base-ui@16.20.4",
     "next": "16.5.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
