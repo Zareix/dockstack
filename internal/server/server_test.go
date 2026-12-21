@@ -764,3 +764,112 @@ func TestDisableUserRevokesSession(t *testing.T) {
 		t.Fatalf("audit log missing user.update: %s", rr.Body.String())
 	}
 }
+
+func TestStackMultiFileAPI(t *testing.T) {
+	srv, _ := newTestServer(t)
+	h := srv.Handler()
+	admin := signInAsAdmin(t, h)
+	createUser(t, h, admin, map[string]any{
+		"name":     "Viewer",
+		"email":    "viewer@example.com",
+		"password": "password",
+		"role":     "viewer",
+	})
+	viewer := signInAs(t, h, "viewer@example.com", "password")
+
+	if rr := doJSON(t, h, http.MethodPost, "/api/stacks", map[string]string{"name": "demo"}, admin); rr.Code != http.StatusOK {
+		t.Fatalf("create stack: %d %s", rr.Code, rr.Body.String())
+	}
+	stackDir := filepath.Join(srv.deps().Stacks.Dir(), "demo")
+	outside := filepath.Join(filepath.Dir(srv.deps().Stacks.Dir()), "outside.txt")
+	if err := os.WriteFile(outside, []byte("secret"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(stackDir, "escape.txt")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(stackDir, "icon.bin"), []byte{0x00, 0x01}, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	// Unauthenticated requests are rejected.
+	if rr := doJSON(t, h, http.MethodGet, "/api/stacks/demo/files/tree", nil, nil); rr.Code != http.StatusUnauthorized {
+		t.Fatalf("tree without auth: %d", rr.Code)
+	}
+	if rr := doJSON(t, h, http.MethodGet, "/api/stacks/demo/files/content?path=compose.yaml", nil, nil); rr.Code != http.StatusUnauthorized {
+		t.Fatalf("content without auth: %d", rr.Code)
+	}
+
+	// Viewer cannot create or save files.
+	if rr := doJSON(t, h, http.MethodPost, "/api/stacks/demo/files/content", map[string]string{"path": "Dockerfile", "content": "FROM alpine\n"}, viewer); rr.Code != http.StatusForbidden {
+		t.Fatalf("viewer create: %d %s", rr.Code, rr.Body.String())
+	}
+	if rr := doJSON(t, h, http.MethodPut, "/api/stacks/demo/files/content", map[string]string{"path": "compose.yaml", "content": "services: {}\n"}, viewer); rr.Code != http.StatusForbidden {
+		t.Fatalf("viewer save: %d %s", rr.Code, rr.Body.String())
+	}
+
+	// Admin creates a nested file, then updates it.
+	rr := doJSON(t, h, http.MethodPost, "/api/stacks/demo/files/content", map[string]string{
+		"path":    "config/nginx.conf",
+		"content": "server {}\n",
+	}, admin)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("create file: %d %s", rr.Code, rr.Body.String())
+	}
+	if rr := doJSON(t, h, http.MethodPost, "/api/stacks/demo/files/content", map[string]string{
+		"path":    "config/nginx.conf",
+		"content": "dup",
+	}, admin); rr.Code != http.StatusConflict {
+		t.Fatalf("duplicate create: expected 409, got %d %s", rr.Code, rr.Body.String())
+	}
+	if rr := doJSON(t, h, http.MethodPut, "/api/stacks/demo/files/content", map[string]string{
+		"path":    "config/nginx.conf",
+		"content": "server { listen 80; }\n",
+	}, admin); rr.Code != http.StatusOK {
+		t.Fatalf("update file: %d %s", rr.Code, rr.Body.String())
+	}
+
+	// Viewer can list tree and read text files.
+	rr = doJSON(t, h, http.MethodGet, "/api/stacks/demo/files/tree", nil, viewer)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("viewer tree: %d %s", rr.Code, rr.Body.String())
+	}
+	if !strings.Contains(rr.Body.String(), `"path":"config/nginx.conf"`) || strings.Contains(rr.Body.String(), `"escape.txt"`) {
+		t.Fatalf("unexpected tree response: %s", rr.Body.String())
+	}
+	rr = doJSON(t, h, http.MethodGet, "/api/stacks/demo/files/content?path=config/nginx.conf", nil, viewer)
+	if rr.Code != http.StatusOK || !strings.Contains(rr.Body.String(), `listen 80;`) {
+		t.Fatalf("viewer read: %d %s", rr.Code, rr.Body.String())
+	}
+
+	// Traversal, symlink escape, binary, and missing files are rejected.
+	if rr := doJSON(t, h, http.MethodGet, "/api/stacks/demo/files/content?path=../outside.txt", nil, admin); rr.Code != http.StatusBadRequest {
+		t.Fatalf("traversal read: expected 400, got %d %s", rr.Code, rr.Body.String())
+	}
+	if rr := doJSON(t, h, http.MethodPut, "/api/stacks/demo/files/content", map[string]string{"path": "../outside.txt", "content": "x"}, admin); rr.Code != http.StatusBadRequest {
+		t.Fatalf("traversal write: expected 400, got %d %s", rr.Code, rr.Body.String())
+	}
+	if rr := doJSON(t, h, http.MethodGet, "/api/stacks/demo/files/content?path=escape.txt", nil, admin); rr.Code != http.StatusBadRequest {
+		t.Fatalf("symlink read: expected 400, got %d %s", rr.Code, rr.Body.String())
+	}
+	if rr := doJSON(t, h, http.MethodPut, "/api/stacks/demo/files/content", map[string]string{"path": "escape.txt", "content": "x"}, admin); rr.Code != http.StatusBadRequest {
+		t.Fatalf("symlink write: expected 400, got %d %s", rr.Code, rr.Body.String())
+	}
+	if rr := doJSON(t, h, http.MethodGet, "/api/stacks/demo/files/content?path=icon.bin", nil, admin); rr.Code != http.StatusUnsupportedMediaType {
+		t.Fatalf("binary read: expected 415, got %d %s", rr.Code, rr.Body.String())
+	}
+	if rr := doJSON(t, h, http.MethodPut, "/api/stacks/demo/files/content", map[string]string{"path": "icon.bin", "content": "text"}, admin); rr.Code != http.StatusUnsupportedMediaType {
+		t.Fatalf("binary overwrite: expected 415, got %d %s", rr.Code, rr.Body.String())
+	}
+	if rr := doJSON(t, h, http.MethodGet, "/api/stacks/demo/files/content?path=missing.txt", nil, admin); rr.Code != http.StatusNotFound {
+		t.Fatalf("missing read: expected 404, got %d %s", rr.Code, rr.Body.String())
+	}
+
+	// Audit log records file create and save.
+	rr = doJSON(t, h, http.MethodGet, "/api/audit-log", nil, admin)
+	for _, action := range []string{"stack.file.create", "stack.file.save"} {
+		if !strings.Contains(rr.Body.String(), `"action":"`+action+`"`) {
+			t.Errorf("audit log missing %s: %s", action, rr.Body.String())
+		}
+	}
+}

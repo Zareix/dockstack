@@ -2,6 +2,10 @@ import { Editor, loader } from "@monaco-editor/react"
 import { ClipboardTextIcon, CopyIcon } from "@phosphor-icons/react"
 import * as monaco from "monaco-editor"
 import EditorWorker from "monaco-editor/esm/vs/editor/editor.worker?worker"
+import CssWorker from "monaco-editor/esm/vs/language/css/css.worker?worker"
+import HtmlWorker from "monaco-editor/esm/vs/language/html/html.worker?worker"
+import JsonWorker from "monaco-editor/esm/vs/language/json/json.worker?worker"
+import TsWorker from "monaco-editor/esm/vs/language/typescript/ts.worker?worker"
 import { configureMonacoYaml } from "monaco-yaml"
 import { useRef } from "react"
 import { toast } from "sonner"
@@ -25,12 +29,71 @@ window.MonacoEnvironment = {
         return new Worker(new URL("./yaml.worker.js", import.meta.url), {
           type: "module",
         })
+      case "json":
+        return new JsonWorker()
+      case "css":
+      case "scss":
+      case "less":
+        return new CssWorker()
+      case "html":
+      case "handlebars":
+      case "razor":
+        return new HtmlWorker()
+      case "typescript":
+      case "javascript":
+        return new TsWorker()
       default:
         return new EditorWorker()
     }
   },
 }
 loader.config({ monaco })
+
+const EXTENSION_LANGUAGES: Record<string, string> = {
+  yaml: "yaml",
+  yml: "yaml",
+  json: "json",
+  jsonc: "json",
+  sh: "shell",
+  bash: "shell",
+  zsh: "shell",
+  js: "javascript",
+  mjs: "javascript",
+  cjs: "javascript",
+  jsx: "javascript",
+  ts: "typescript",
+  mts: "typescript",
+  cts: "typescript",
+  tsx: "typescript",
+  py: "python",
+  go: "go",
+  rs: "rust",
+  html: "html",
+  htm: "html",
+  css: "css",
+  scss: "scss",
+  less: "less",
+  xml: "xml",
+  svg: "xml",
+  md: "markdown",
+  markdown: "markdown",
+  sql: "sql",
+  ini: "ini",
+  cfg: "ini",
+  conf: "ini",
+  toml: "ini",
+  properties: "ini",
+  dockerfile: "dockerfile",
+}
+
+function detectLanguage(filename: string): string {
+  const base = filename.split("/").pop()?.toLowerCase() ?? ""
+  if (base === ".env" || base.startsWith(".env.")) return "ini"
+  if (base === "dockerfile" || base.startsWith("dockerfile.")) return "dockerfile"
+  const dot = base.lastIndexOf(".")
+  if (dot <= 0) return "plaintext"
+  return EXTENSION_LANGUAGES[base.slice(dot + 1)] ?? "plaintext"
+}
 
 type MonacoFileEditorProps = {
   value: string
@@ -80,7 +143,7 @@ export default function MonacoFileEditor({
         <Editor
           value={value}
           path={filename}
-          language={filename.endsWith(".env") ? "ini" : "yaml"}
+          language={detectLanguage(filename)}
           theme="vs-dark"
           loading={<Spinner />}
           onMount={(editor) => {
@@ -100,8 +163,12 @@ export default function MonacoFileEditor({
                   fileMatch: [
                     "**/compose.yaml",
                     "**/compose.yml",
+                    "**/compose.*.yaml",
+                    "**/compose.*.yml",
                     "**/docker-compose.yml",
                     "**/docker-compose.yaml",
+                    "**/docker-compose.*.yml",
+                    "**/docker-compose.*.yaml",
                   ],
                 },
               ],
