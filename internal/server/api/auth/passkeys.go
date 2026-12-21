@@ -78,8 +78,10 @@ func (d *Deps) handlePasskeyRegisterFinish(ctx context.Context, in *struct{ Body
 	}
 	passkey, err := d.Store.FinishRegistration(ctx, user.ID, challengeID, in.Body.Credential)
 	if err != nil {
+		d.Audit(ctx, "auth.passkey.register", user.Email, err)
 		return nil, huma.Error400BadRequest("registration failed")
 	}
+	d.Audit(ctx, "auth.passkey.register", passkey.Name, nil)
 	out := &passkeyRegisterFinishOutput{}
 	out.Body.Passkey = passkey
 	out.SetCookie = []string{d.clearPasskeyChallengeCookieValue()}
@@ -121,10 +123,15 @@ func (d *Deps) handlePasskeyAuthFinish(ctx context.Context, in *struct{ Body pas
 	if err != nil {
 		return nil, huma.Error401Unauthorized("Unauthorized")
 	}
+	if user.Disabled {
+		d.RecordAudit(ctx, nil, "auth.sign-in", user.Email, "failure", "account disabled")
+		return nil, huma.Error403Forbidden("account is disabled")
+	}
 	cookie, err := d.createSession(ctx, user)
 	if err != nil {
 		return nil, err
 	}
+	d.RecordAudit(ctx, user, "auth.sign-in", user.Email, "success", "passkey")
 	return &signInOutput{Body: userBody{User: toAuthUser(user)}, SetCookie: []string{cookie}}, nil
 }
 
@@ -151,8 +158,10 @@ func (d *Deps) handleDeletePasskey(ctx context.Context, in *idInput) (*web.OKRes
 	}
 	if err := d.Store.DeletePasskey(ctx, user.ID, in.ID); err != nil {
 		web.LogError(web.RequestFrom(ctx), err)
+		d.Audit(ctx, "auth.passkey.delete", in.ID, err)
 		return nil, huma.Error500InternalServerError("failed to delete passkey")
 	}
+	d.Audit(ctx, "auth.passkey.delete", in.ID, nil)
 	return web.OK(), nil
 }
 

@@ -15,6 +15,10 @@ func (d *Deps) AuthMW(o *huma.Operation) {
 	o.Middlewares = append(o.Middlewares, d.HumaRequireAuth)
 }
 
+func (d *Deps) AdminMW(o *huma.Operation) {
+	o.Middlewares = append(o.Middlewares, d.HumaRequireAuth, d.HumaRequireAdmin)
+}
+
 func (d *Deps) HumaRequireAuth(ctx huma.Context, next func(huma.Context)) {
 	r, w := humachi.Unwrap(ctx)
 
@@ -33,7 +37,7 @@ func (d *Deps) HumaRequireAuth(ctx huma.Context, next func(huma.Context)) {
 			return
 		}
 		user, err := d.Store.GetUserByID(ctx.Context(), key.UserID)
-		if err != nil {
+		if err != nil || user.Disabled {
 			web.WriteError(w, 401, "Unauthorized")
 			return
 		}
@@ -54,6 +58,22 @@ func (d *Deps) HumaRequireAuth(ctx huma.Context, next func(huma.Context)) {
 	web.WriteError(w, 401, "Unauthorized")
 }
 
+func (d *Deps) HumaRequireAdmin(ctx huma.Context, next func(huma.Context)) {
+	user := web.UserFrom(ctx.Context())
+	if user == nil {
+		_, w := humachi.Unwrap(ctx)
+		web.WriteError(w, http.StatusUnauthorized, "Unauthorized")
+		return
+	}
+	if !user.IsAdmin() {
+		r, w := humachi.Unwrap(ctx)
+		d.RecordAudit(ctx.Context(), user, "access.denied", r.Method+" "+r.URL.Path, "failure", "admin role required")
+		web.WriteError(w, http.StatusForbidden, "Forbidden")
+		return
+	}
+	next(ctx)
+}
+
 func (d *Deps) RequireSession(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		cookie, err := r.Cookie(coreauth.CookieName)
@@ -67,5 +87,21 @@ func (d *Deps) RequireSession(next http.Handler) http.Handler {
 			return
 		}
 		next.ServeHTTP(w, r.WithContext(web.WithUser(r.Context(), user, sess)))
+	})
+}
+
+func (d *Deps) RequireAdmin(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		user := web.UserFrom(r.Context())
+		if user == nil {
+			web.WriteError(w, http.StatusUnauthorized, "Unauthorized")
+			return
+		}
+		if !user.IsAdmin() {
+			d.RecordAudit(r.Context(), user, "access.denied", r.Method+" "+r.URL.Path, "failure", "admin role required")
+			web.WriteError(w, http.StatusForbidden, "Forbidden")
+			return
+		}
+		next.ServeHTTP(w, r)
 	})
 }

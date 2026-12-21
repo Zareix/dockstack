@@ -27,6 +27,7 @@ import {
   usePutStacksNameFiles,
 } from "#/lib/api/generated"
 import type { ComposeDiagnostics } from "#/lib/api/generated/model"
+import { useSession } from "#/lib/app-context/session"
 import { cn } from "#/lib/utils"
 
 const Editor = lazy(() => import("#/components/editor/monaco-file-editor"))
@@ -62,12 +63,14 @@ function EditorPane({
   value,
   onChange,
   showLabel = true,
+  readOnly = false,
   className,
 }: {
   filename: string
   value: string
   onChange: (value: string) => void
   showLabel?: boolean
+  readOnly?: boolean
   className?: string
 }) {
   return (
@@ -75,7 +78,7 @@ function EditorPane({
       {showLabel && <p className="font-mono text-xs text-muted-foreground">{filename}</p>}
       <div className="h-[60vh] md:h-[70vh]">
         <Suspense fallback={<Spinner />}>
-          <Editor value={value} filename={filename} onChange={onChange} />
+          <Editor value={value} filename={filename} onChange={onChange} readOnly={readOnly} />
         </Suspense>
       </div>
     </div>
@@ -121,6 +124,7 @@ function FilesToolbar({
   onSave,
   savePending,
   dirty,
+  readOnly = false,
 }: {
   leading?: ReactNode
   viewMode: ViewMode
@@ -131,11 +135,12 @@ function FilesToolbar({
   onSave: () => void
   savePending: boolean
   dirty: boolean
+  readOnly?: boolean
 }) {
   return (
     <div className="flex flex-wrap items-center gap-2">
       {leading}
-      {showCreate && (
+      {showCreate && !readOnly && (
         <Button variant="outline" size="sm" onClick={onCreateEnv} disabled={createPending}>
           <PlusIcon data-icon="inline-start" />
           Create .env
@@ -143,21 +148,34 @@ function FilesToolbar({
       )}
       <div className="ml-auto flex items-center gap-2">
         <ViewModeToggle mode={viewMode} onChange={onViewModeChange} />
-        <Button size="sm" onClick={onSave} disabled={savePending || !dirty}>
-          {savePending ? (
-            "Saving..."
-          ) : (
-            <>
-              <FloppyDiskIcon /> Save
-            </>
-          )}
-        </Button>
+        {!readOnly && (
+          <Button size="sm" onClick={onSave} disabled={savePending || !dirty}>
+            {savePending ? (
+              "Saving..."
+            ) : (
+              <>
+                <FloppyDiskIcon /> Save
+              </>
+            )}
+          </Button>
+        )}
       </div>
     </div>
   )
 }
 
-function CreateEnvPlaceholder({ onCreate, pending }: { onCreate: () => void; pending: boolean }) {
+function CreateEnvPlaceholder({
+  onCreate,
+  pending,
+  readOnly = false,
+}: {
+  onCreate: () => void
+  pending: boolean
+  readOnly?: boolean
+}) {
+  if (readOnly) {
+    return <p className="text-sm text-muted-foreground">No .env file</p>
+  }
   return (
     <div className="flex items-center rounded-lg border border-dashed p-4 text-sm text-muted-foreground">
       <Button variant="ghost" onClick={onCreate} disabled={pending}>
@@ -176,6 +194,7 @@ function SplitEditors({
   onEnvChange,
   onCreateEnv,
   createPending,
+  readOnly = false,
 }: {
   composeFile: string
   compose: string
@@ -184,6 +203,7 @@ function SplitEditors({
   onEnvChange: (value: string) => void
   onCreateEnv: () => void
   createPending: boolean
+  readOnly?: boolean
 }) {
   return (
     <div data-split-view className="grid gap-4 md:grid-cols-12">
@@ -192,12 +212,22 @@ function SplitEditors({
         filename={composeFile}
         value={compose}
         onChange={onComposeChange}
+        readOnly={readOnly}
       />
       <div className="md:col-span-5">
         {envContent !== undefined ? (
-          <EditorPane filename=".env" value={envContent} onChange={onEnvChange} />
+          <EditorPane
+            filename=".env"
+            value={envContent}
+            onChange={onEnvChange}
+            readOnly={readOnly}
+          />
         ) : (
-          <CreateEnvPlaceholder onCreate={onCreateEnv} pending={createPending} />
+          <CreateEnvPlaceholder
+            onCreate={onCreateEnv}
+            pending={createPending}
+            readOnly={readOnly}
+          />
         )}
       </div>
     </div>
@@ -208,10 +238,12 @@ function DiagnosticsPanel({
   diagnostics,
   onAddMissingEnv,
   onClearUnusedEnv,
+  readOnly = false,
 }: {
   diagnostics: ComposeDiagnostics | null
   onAddMissingEnv: (keys: string[]) => void
   onClearUnusedEnv: () => void
+  readOnly?: boolean
 }) {
   const validation = diagnostics?.validation
   const errors = validation?.errors ?? []
@@ -276,28 +308,30 @@ function DiagnosticsPanel({
               )}
             </div>
           </AlertDescription>
-          <AlertAction className="flex gap-2">
-            {missing.length > 0 && (
-              <Button
-                size="xs"
-                variant="outline"
-                className="border-current text-current"
-                onClick={() => onAddMissingEnv(missing)}
-              >
-                Add missing to .env
-              </Button>
-            )}
-            {unused.length > 0 && (
-              <Button
-                size="xs"
-                variant="outline"
-                className="border-current text-current"
-                onClick={onClearUnusedEnv}
-              >
-                Clear unused
-              </Button>
-            )}
-          </AlertAction>
+          {!readOnly && (
+            <AlertAction className="flex gap-2">
+              {missing.length > 0 && (
+                <Button
+                  size="xs"
+                  variant="outline"
+                  className="border-current text-current"
+                  onClick={() => onAddMissingEnv(missing)}
+                >
+                  Add missing to .env
+                </Button>
+              )}
+              {unused.length > 0 && (
+                <Button
+                  size="xs"
+                  variant="outline"
+                  className="border-current text-current"
+                  onClick={onClearUnusedEnv}
+                >
+                  Clear unused
+                </Button>
+              )}
+            </AlertAction>
+          )}
         </Alert>
       )}
     </div>
@@ -317,6 +351,8 @@ function envKeys(content: string) {
 
 export function StackFiles({ stackName }: { stackName: string }) {
   const queryClient = useQueryClient()
+  const { isAdmin } = useSession()
+  const readOnly = !isAdmin
 
   const [compose, setCompose] = useState("")
   const [envContent, setEnvContent] = useState<string | undefined>(undefined)
@@ -484,6 +520,7 @@ export function StackFiles({ stackName }: { stackName: string }) {
                 onSave={save}
                 savePending={saveMutation.isPending}
                 dirty={!!isDirty}
+                readOnly={readOnly}
               />
               <TabsContent value={tab}>
                 <EditorPane
@@ -505,6 +542,7 @@ export function StackFiles({ stackName }: { stackName: string }) {
                 onSave={save}
                 savePending={saveMutation.isPending}
                 dirty={!!isDirty}
+                readOnly={readOnly}
               />
               <SplitEditors
                 composeFile={filesQuery.data.composeFile}
@@ -514,6 +552,7 @@ export function StackFiles({ stackName }: { stackName: string }) {
                 onEnvChange={changeEnv}
                 onCreateEnv={createEnv}
                 createPending={createDotEnvMutation.isPending}
+                readOnly={readOnly}
               />
             </div>
           )}
@@ -523,6 +562,7 @@ export function StackFiles({ stackName }: { stackName: string }) {
                 diagnostics={diagnostics}
                 onAddMissingEnv={addMissingEnvKeys}
                 onClearUnusedEnv={clearUnusedEnvKeys}
+                readOnly={readOnly}
               />
             </div>
           )}

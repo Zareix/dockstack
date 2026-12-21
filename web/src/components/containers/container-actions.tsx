@@ -14,6 +14,7 @@ import {
   usePostContainersIdStop,
 } from "#/lib/api/generated/default/default"
 import type { ContainerInfo } from "#/lib/api/generated/model"
+import { useSession } from "#/lib/app-context/session"
 
 export function ContainerActions({
   container,
@@ -23,6 +24,7 @@ export function ContainerActions({
   stackName?: string
 }) {
   const queryClient = useQueryClient()
+  const { isAdmin } = useSession()
 
   const invalidate = () => {
     queryClient.invalidateQueries({ queryKey: getGetContainersQueryKey() })
@@ -75,6 +77,8 @@ export function ContainerActions({
   const running = container.status === "running" || container.status === "healthy"
 
   if (container.status === "missing") return null
+
+  if (!isAdmin) return null
 
   return (
     <div className="flex items-center gap-1">

@@ -26,8 +26,10 @@ func (d *Deps) handleVolumesPrune(ctx context.Context, _ *struct{}) (*web.DataOu
 	res, err := d.Docker.VolumePrune(ctx)
 	if err != nil {
 		web.LogError(web.RequestFrom(ctx), err)
+		d.Audit(ctx, "volume.prune", "", err)
 		return nil, huma.Error500InternalServerError("failed to prune volumes")
 	}
+	d.Audit(ctx, "volume.prune", "", nil)
 	return &web.DataOutput[dockerapi.PruneResult]{Body: res}, nil
 }
 
@@ -41,13 +43,15 @@ func (d *Deps) handleVolumeRemove(ctx context.Context, in *volumeNameInput) (*we
 	}
 	if err := d.Docker.VolumeRemove(ctx, in.Name); err != nil {
 		web.LogError(web.RequestFrom(ctx), err)
+		d.Audit(ctx, "volume.remove", in.Name, err)
 		return nil, huma.Error500InternalServerError("failed to remove volume")
 	}
+	d.Audit(ctx, "volume.remove", in.Name, nil)
 	return web.OK(), nil
 }
 
 func (d *Deps) registerVolumes(api huma.API) {
 	huma.Get(api, "/api/volumes", d.handleVolumesList, d.AuthMW)
-	huma.Post(api, "/api/volumes/prune", d.handleVolumesPrune, d.AuthMW)
-	huma.Delete(api, "/api/volumes/{name}", d.handleVolumeRemove, d.AuthMW)
+	huma.Post(api, "/api/volumes/prune", d.handleVolumesPrune, d.AdminMW)
+	huma.Delete(api, "/api/volumes/{name}", d.handleVolumeRemove, d.AdminMW)
 }

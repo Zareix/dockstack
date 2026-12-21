@@ -16,10 +16,12 @@ import {
 } from "#/components/ui/alert-dialog"
 import { Button } from "#/components/ui/button"
 import { getGetImagesQueryKey, usePostImagesPrune } from "#/lib/api/generated/default/default"
+import { useSession } from "#/lib/app-context/session"
 
 export function PruneImagesButton() {
   const [open, setOpen] = useState(false)
   const queryClient = useQueryClient()
+  const { isAdmin } = useSession()
 
   const pruneM = usePostImagesPrune({
     mutation: {
@@ -32,6 +34,8 @@ export function PruneImagesButton() {
       onError: (e) => toast.error(e.message),
     },
   })
+
+  if (!isAdmin) return null
 
   return (
     <AlertDialog open={open} onOpenChange={setOpen}>

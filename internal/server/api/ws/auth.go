@@ -20,31 +20,47 @@ type Deps struct {
 }
 
 func Mount(router chi.Router, d *Deps) {
-	router.HandleFunc("/api/ws/exec", d.handleWSAuth(d.handleExecWS))
-	router.HandleFunc("/api/ws/logs", d.handleWSAuth(d.handleLogsWS))
+	router.HandleFunc("/api/ws/exec", d.handleWSAuth(true, d.handleExecWS))
+	router.HandleFunc("/api/ws/logs", d.handleWSAuth(false, d.handleLogsWS))
 }
 
-func (d *Deps) handleWSAuth(inner http.HandlerFunc) http.HandlerFunc {
+func (d *Deps) handleWSAuth(adminOnly bool, inner http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		var user *auth.User
+		var sess *auth.Session
 		if cookie, err := r.Cookie(auth.CookieName); err == nil {
-			if sess, user, err := d.Store.SessionUserFromCookie(r.Context(), cookie.Value); err == nil {
-				ctx := web.WithUser(r.Context(), user, sess)
-				inner(w, r.WithContext(ctx))
-				return
+			if s, u, err := d.Store.SessionUserFromCookie(r.Context(), cookie.Value); err == nil {
+				user, sess = u, s
 			}
 		}
-		if token := r.URL.Query().Get("token"); token != "" {
-			key, err := d.Store.VerifyKey(r.Context(), token)
-			if err == nil {
-				user, err := d.Store.GetUserByID(r.Context(), key.UserID)
-				if err == nil {
-					ctx := web.WithUser(r.Context(), user, nil)
-					inner(w, r.WithContext(ctx))
-					return
+		if user == nil {
+			if token := r.URL.Query().Get("token"); token != "" {
+				if key, err := d.Store.VerifyKey(r.Context(), token); err == nil {
+					if u, err := d.Store.GetUserByID(r.Context(), key.UserID); err == nil && !u.Disabled {
+						user = u
+					}
 				}
 			}
 		}
-		web.WriteError(w, http.StatusUnauthorized, "Unauthorized")
+		if user == nil {
+			web.WriteError(w, http.StatusUnauthorized, "Unauthorized")
+			return
+		}
+		if adminOnly && !user.IsAdmin() {
+			_ = d.Store.RecordAudit(r.Context(), auth.AuditEntry{
+				UserID:    user.ID,
+				UserName:  user.Name,
+				UserEmail: user.Email,
+				Action:    "access.denied",
+				Target:    "WS " + r.URL.Path,
+				Result:    "failure",
+				Detail:    "admin role required",
+			})
+			web.WriteError(w, http.StatusForbidden, "Forbidden")
+			return
+		}
+		ctx := web.WithUser(r.Context(), user, sess)
+		inner(w, r.WithContext(ctx))
 	}
 }
 

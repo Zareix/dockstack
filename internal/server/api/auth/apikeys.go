@@ -62,8 +62,10 @@ func (d *Deps) handleCreateAPIKey(ctx context.Context, in *struct{ Body createAP
 	})
 	if err != nil {
 		web.LogError(web.RequestFrom(ctx), err)
+		d.Audit(ctx, "auth.api-key.create", in.Body.Name, err)
 		return nil, huma.Error500InternalServerError("failed to create API key")
 	}
+	d.Audit(ctx, "auth.api-key.create", created.Name, nil)
 	out := &createAPIKeyOutput{}
 	out.Body.Key = key
 	out.Body.APIKey = toAPIKeyResponse(*created)
@@ -94,8 +96,10 @@ func (d *Deps) handleDeleteAPIKey(ctx context.Context, in *idInput) (*web.OKResp
 	}
 	if err := d.Store.DeleteAPIKey(ctx, user.ID, in.ID); err != nil {
 		web.LogError(web.RequestFrom(ctx), err)
+		d.Audit(ctx, "auth.api-key.delete", in.ID, err)
 		return nil, huma.Error500InternalServerError("failed to delete API key")
 	}
+	d.Audit(ctx, "auth.api-key.delete", in.ID, nil)
 	return web.OK(), nil
 }
 

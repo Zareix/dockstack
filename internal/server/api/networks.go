@@ -26,8 +26,10 @@ func (d *Deps) handleNetworksPrune(ctx context.Context, _ *struct{}) (*web.DataO
 	res, err := d.Docker.NetworkPrune(ctx)
 	if err != nil {
 		web.LogError(web.RequestFrom(ctx), err)
+		d.Audit(ctx, "network.prune", "", err)
 		return nil, huma.Error500InternalServerError("failed to prune networks")
 	}
+	d.Audit(ctx, "network.prune", "", nil)
 	return &web.DataOutput[dockerapi.PruneResult]{Body: res}, nil
 }
 
@@ -62,13 +64,15 @@ func (d *Deps) handleNetworkRemove(ctx context.Context, in *networkNameInput) (*
 	}
 	if err := d.Docker.NetworkRemove(ctx, in.Name); err != nil {
 		web.LogError(web.RequestFrom(ctx), err)
+		d.Audit(ctx, "network.remove", in.Name, err)
 		return nil, huma.Error500InternalServerError("failed to remove network")
 	}
+	d.Audit(ctx, "network.remove", in.Name, nil)
 	return web.OK(), nil
 }
 
 func (d *Deps) registerNetworks(api huma.API) {
 	huma.Get(api, "/api/networks", d.handleNetworksList, d.AuthMW)
-	huma.Post(api, "/api/networks/prune", d.handleNetworksPrune, d.AuthMW)
-	huma.Delete(api, "/api/networks/{name}", d.handleNetworkRemove, d.AuthMW)
+	huma.Post(api, "/api/networks/prune", d.handleNetworksPrune, d.AdminMW)
+	huma.Delete(api, "/api/networks/{name}", d.handleNetworkRemove, d.AdminMW)
 }

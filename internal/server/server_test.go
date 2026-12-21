@@ -618,3 +618,149 @@ func TestStackFilesSaveValidation(t *testing.T) {
 		t.Fatalf("expected validation errors: %s", rr.Body.String())
 	}
 }
+
+func signInAs(t *testing.T, h http.Handler, email, password string) []*http.Cookie {
+	t.Helper()
+	rr := doJSON(t, h, http.MethodPost, "/api/auth/sign-in/email", map[string]string{
+		"email": email, "password": password,
+	}, nil)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("sign in %s: %d %s", email, rr.Code, rr.Body.String())
+	}
+	return rr.Result().Cookies()
+}
+
+func createUser(t *testing.T, h http.Handler, cookies []*http.Cookie, body map[string]any) string {
+	t.Helper()
+	rr := doJSON(t, h, http.MethodPost, "/api/users", body, cookies)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("create user: %d %s", rr.Code, rr.Body.String())
+	}
+	var created struct {
+		ID string `json:"id"`
+	}
+	if err := json.Unmarshal(rr.Body.Bytes(), &created); err != nil || created.ID == "" {
+		t.Fatalf("parse created user: %v %s", err, rr.Body.String())
+	}
+	return created.ID
+}
+
+func TestViewerRoleEnforcedAndAudited(t *testing.T) {
+	srv, _ := newTestServer(t)
+	h := srv.Handler()
+	admin := signInAsAdmin(t, h)
+
+	viewerID := createUser(t, h, admin, map[string]any{
+		"name":     "Viewer",
+		"email":    "viewer@example.com",
+		"password": "password",
+		"role":     "viewer",
+	})
+	if viewerID == "" {
+		t.Fatal("missing viewer id")
+	}
+	viewer := signInAs(t, h, "viewer@example.com", "password")
+
+	if rr := doJSON(t, h, http.MethodGet, "/api/stacks", nil, viewer); rr.Code != http.StatusOK {
+		t.Fatalf("viewer list stacks: %d %s", rr.Code, rr.Body.String())
+	}
+	mutations := []struct {
+		method string
+		path   string
+		body   any
+	}{
+		{http.MethodPost, "/api/stacks", map[string]string{"name": "demo"}},
+		{http.MethodPut, "/api/stacks/demo/files", map[string]any{"composeFile": "compose.yaml", "compose": "services: {}"}},
+		{http.MethodPost, "/api/stacks/demo/up", nil},
+		{http.MethodPost, "/api/stacks/demo/up/stream", nil},
+		{http.MethodPost, "/api/stacks/redeploy", nil},
+		{http.MethodPost, "/api/containers/prune", nil},
+		{http.MethodPost, "/api/images/prune", nil},
+		{http.MethodPost, "/api/volumes/prune", nil},
+		{http.MethodPost, "/api/networks/prune", nil},
+	}
+	for _, m := range mutations {
+		if rr := doJSON(t, h, m.method, m.path, m.body, viewer); rr.Code != http.StatusForbidden {
+			t.Fatalf("viewer %s %s: expected 403, got %d %s", m.method, m.path, rr.Code, rr.Body.String())
+		}
+	}
+	if rr := doJSON(t, h, http.MethodGet, "/api/users", nil, viewer); rr.Code != http.StatusForbidden {
+		t.Fatalf("viewer list users: %d %s", rr.Code, rr.Body.String())
+	}
+	if rr := doJSON(t, h, http.MethodGet, "/api/audit-log", nil, viewer); rr.Code != http.StatusForbidden {
+		t.Fatalf("viewer audit log: %d %s", rr.Code, rr.Body.String())
+	}
+
+	if rr := doJSON(t, h, http.MethodGet, "/api/users", nil, admin); rr.Code != http.StatusOK || !bytes.Contains(rr.Body.Bytes(), []byte("viewer@example.com")) {
+		t.Fatalf("admin list users: %d %s", rr.Code, rr.Body.String())
+	}
+
+	if rr := doJSON(t, h, http.MethodPost, "/api/stacks", map[string]string{"name": "demo"}, admin); rr.Code != http.StatusOK {
+		t.Fatalf("create stack: %d %s", rr.Code, rr.Body.String())
+	}
+	if rr := doJSON(t, h, http.MethodPut, "/api/stacks/demo/files", map[string]any{
+		"composeFile": "compose.yaml",
+		"compose":     "services:\n  app:\n    image: alpine\n",
+	}, admin); rr.Code != http.StatusOK {
+		t.Fatalf("save files: %d %s", rr.Code, rr.Body.String())
+	}
+
+	rr := doJSON(t, h, http.MethodGet, "/api/audit-log", nil, admin)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("admin audit log: %d %s", rr.Code, rr.Body.String())
+	}
+	for _, action := range []string{"user.create", "stack.create", "stack.files.save", "access.denied"} {
+		if !bytes.Contains(rr.Body.Bytes(), []byte(`"action":"`+action+`"`)) {
+			t.Errorf("audit log missing action %s: %s", action, rr.Body.String())
+		}
+	}
+}
+
+func TestDisableUserRevokesSession(t *testing.T) {
+	srv, _ := newTestServer(t)
+	h := srv.Handler()
+	admin := signInAsAdmin(t, h)
+	viewerID := createUser(t, h, admin, map[string]any{
+		"email":    "disabled@example.com",
+		"password": "password",
+		"role":     "viewer",
+	})
+	viewer := signInAs(t, h, "disabled@example.com", "password")
+
+	rr := doJSON(t, h, http.MethodPatch, "/api/users/"+viewerID, map[string]any{"disabled": true}, admin)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("disable user: %d %s", rr.Code, rr.Body.String())
+	}
+	if rr := doJSON(t, h, http.MethodGet, "/api/auth/session", nil, viewer); rr.Code != http.StatusUnauthorized {
+		t.Fatalf("disabled user session: expected 401, got %d %s", rr.Code, rr.Body.String())
+	}
+	if rr := doJSON(t, h, http.MethodPost, "/api/auth/sign-in/email", map[string]string{
+		"email": "disabled@example.com", "password": "password",
+	}, nil); rr.Code != http.StatusForbidden {
+		t.Fatalf("disabled user sign in: expected 403, got %d %s", rr.Code, rr.Body.String())
+	}
+
+	rr = doJSON(t, h, http.MethodGet, "/api/auth/session", nil, admin)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("admin session: %d", rr.Code)
+	}
+	var sessionBody struct {
+		User struct {
+			ID string `json:"id"`
+		} `json:"user"`
+	}
+	if err := json.Unmarshal(rr.Body.Bytes(), &sessionBody); err != nil {
+		t.Fatal(err)
+	}
+	adminID := sessionBody.User.ID
+	if rr := doJSON(t, h, http.MethodPatch, "/api/users/"+adminID, map[string]any{"disabled": true}, admin); rr.Code != http.StatusBadRequest {
+		t.Fatalf("disable self: expected 400, got %d %s", rr.Code, rr.Body.String())
+	}
+	if rr := doJSON(t, h, http.MethodPatch, "/api/users/"+adminID, map[string]any{"role": "viewer"}, admin); rr.Code != http.StatusConflict {
+		t.Fatalf("demote last admin: expected 409, got %d %s", rr.Code, rr.Body.String())
+	}
+	rr = doJSON(t, h, http.MethodGet, "/api/audit-log", nil, admin)
+	if !bytes.Contains(rr.Body.Bytes(), []byte(`"action":"user.update"`)) {
+		t.Fatalf("audit log missing user.update: %s", rr.Body.String())
+	}
+}

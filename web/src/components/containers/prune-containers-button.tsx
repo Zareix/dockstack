@@ -19,10 +19,12 @@ import {
   getGetContainersQueryKey,
   usePostContainersPrune,
 } from "#/lib/api/generated/default/default"
+import { useSession } from "#/lib/app-context/session"
 
 export function PruneContainersButton() {
   const [open, setOpen] = useState(false)
   const queryClient = useQueryClient()
+  const { isAdmin } = useSession()
 
   const pruneM = usePostContainersPrune({
     mutation: {
@@ -35,6 +37,8 @@ export function PruneContainersButton() {
       onError: (e) => toast.error(e.message),
     },
   })
+
+  if (!isAdmin) return null
 
   return (
     <AlertDialog open={open} onOpenChange={setOpen}>

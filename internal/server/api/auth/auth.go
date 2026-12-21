@@ -136,6 +136,7 @@ func (d *Deps) signInWithPassword(ctx context.Context, identifier, password, mis
 	if user == nil {
 		coreauth.VerifyDummyPassword(password)
 		d.guard.recordFailure(ipKey, idKey)
+		d.RecordAudit(ctx, nil, "auth.sign-in", identifier, "failure", "invalid credentials")
 		return nil, huma.Error401Unauthorized("Invalid credentials")
 	}
 	ok, err := d.Store.VerifyPassword(ctx, user.ID, password)
@@ -145,13 +146,20 @@ func (d *Deps) signInWithPassword(ctx context.Context, identifier, password, mis
 	}
 	if !ok {
 		d.guard.recordFailure(ipKey, idKey)
+		d.RecordAudit(ctx, nil, "auth.sign-in", identifier, "failure", "invalid credentials")
 		return nil, huma.Error401Unauthorized("Invalid credentials")
+	}
+	if user.Disabled {
+		d.guard.recordFailure(ipKey, idKey)
+		d.RecordAudit(ctx, nil, "auth.sign-in", user.Email, "failure", "account disabled")
+		return nil, huma.Error403Forbidden("account is disabled")
 	}
 	d.guard.clear(ipKey, idKey)
 	cookie, err := d.createSession(ctx, user)
 	if err != nil {
 		return nil, err
 	}
+	d.RecordAudit(ctx, user, "auth.sign-in", user.Email, "success", "")
 	return &signInOutput{Body: userBody{User: toAuthUser(user)}, SetCookie: []string{cookie}}, nil
 }
 
@@ -188,12 +196,16 @@ type signOutOutput struct {
 
 func (d *Deps) handleSignOut(ctx context.Context, _ *struct{}) (*signOutOutput, error) {
 	r := web.RequestFrom(ctx)
+	user := web.UserFrom(ctx)
 	if sess := web.SessionFrom(ctx); sess != nil {
 		_ = d.Store.RevokeSession(ctx, sess.UserID, sess.ID)
 	} else if cookie, err := r.Cookie(coreauth.CookieName); err == nil {
 		if token, ok := d.Store.VerifySignature(cookie.Value); ok {
 			_ = d.Store.DeleteSessionByToken(ctx, token)
 		}
+	}
+	if user != nil {
+		d.RecordAudit(ctx, user, "auth.sign-out", user.Email, "success", "")
 	}
 	return &signOutOutput{
 		Body:      map[string]bool{"success": true},
@@ -265,8 +277,10 @@ func (d *Deps) handleRevokeSession(ctx context.Context, in *sessionIDInput) (*we
 	}
 	if err := d.Store.RevokeSession(ctx, user.ID, in.ID); err != nil {
 		web.LogError(web.RequestFrom(ctx), err)
+		d.Audit(ctx, "auth.session.revoke", in.ID, err)
 		return nil, huma.Error500InternalServerError("failed to revoke session")
 	}
+	d.Audit(ctx, "auth.session.revoke", in.ID, nil)
 	return web.OK(), nil
 }
 
@@ -277,8 +291,10 @@ func (d *Deps) handleRevokeOthers(ctx context.Context, _ *struct{}) (*web.OKResp
 	}
 	if err := d.Store.RevokeOtherSessions(ctx, user.ID, current.ID); err != nil {
 		web.LogError(web.RequestFrom(ctx), err)
+		d.Audit(ctx, "auth.sessions.revoke-others", user.Email, err)
 		return nil, huma.Error500InternalServerError("failed to revoke sessions")
 	}
+	d.Audit(ctx, "auth.sessions.revoke-others", user.Email, nil)
 	return web.OK(), nil
 }
 
@@ -301,12 +317,16 @@ func (d *Deps) handleChangePassword(ctx context.Context, in *struct{ Body change
 		return nil, huma.Error500InternalServerError("failed to verify password")
 	}
 	if !valid {
-		return nil, huma.Error400BadRequest("current password is incorrect")
+		err := huma.Error400BadRequest("current password is incorrect")
+		d.Audit(ctx, "auth.password.change", user.Email, err)
+		return nil, err
 	}
 	if err := d.Store.SetPassword(ctx, user.ID, in.Body.NewPassword); err != nil {
 		web.LogError(web.RequestFrom(ctx), err)
+		d.Audit(ctx, "auth.password.change", user.Email, err)
 		return nil, huma.Error500InternalServerError("failed to change password")
 	}
+	d.Audit(ctx, "auth.password.change", user.Email, nil)
 	return web.OK(), nil
 }
 
@@ -324,11 +344,15 @@ func (d *Deps) handleChangeEmail(ctx context.Context, in *struct{ Body changeEma
 	}
 	if err := d.Store.ChangeEmail(ctx, user.ID, in.Body.Email); err != nil {
 		if isUniqueViolation(err) {
-			return nil, huma.Error409Conflict("email already in use")
+			err := huma.Error409Conflict("email already in use")
+			d.Audit(ctx, "auth.email.change", in.Body.Email, err)
+			return nil, err
 		}
 		web.LogError(web.RequestFrom(ctx), err)
+		d.Audit(ctx, "auth.email.change", in.Body.Email, err)
 		return nil, huma.Error500InternalServerError("failed to change email")
 	}
+	d.Audit(ctx, "auth.email.change", in.Body.Email, nil)
 	return web.OK(), nil
 }
 
@@ -364,15 +388,19 @@ func (d *Deps) handleUpdateUser(ctx context.Context, in *struct{ Body updateUser
 	}
 	if err := d.Store.UpdateUser(ctx, user.ID, in.Body.Name, in.Body.Avatar, in.Body.Username); err != nil {
 		if isUniqueViolation(err) {
-			return nil, huma.Error409Conflict("username already taken")
+			err := huma.Error409Conflict("username already taken")
+			d.Audit(ctx, "auth.user.update", user.Email, err)
+			return nil, err
 		}
 		web.LogError(web.RequestFrom(ctx), err)
+		d.Audit(ctx, "auth.user.update", user.Email, err)
 		return nil, huma.Error500InternalServerError("failed to update user")
 	}
 	updated, err := d.Store.GetUserByID(ctx, user.ID)
 	if err != nil {
 		return nil, huma.Error500InternalServerError("failed to reload user")
 	}
+	d.Audit(ctx, "auth.user.update", user.Email, nil)
 	return &signInOutput{Body: userBody{User: toAuthUser(updated)}}, nil
 }
 
@@ -430,6 +458,7 @@ func (d *Deps) handleResetPassword(ctx context.Context, in *struct{ Body resetPa
 	if err := d.Store.DeleteResetTokensByUser(ctx, userID); err != nil {
 		web.LogError(web.RequestFrom(ctx), err)
 	}
+	d.RecordAudit(ctx, nil, "auth.password.reset", userID, "success", "")
 	return web.OK(), nil
 }
 

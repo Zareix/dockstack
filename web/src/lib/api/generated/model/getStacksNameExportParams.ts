@@ -5,8 +5,6 @@
  */
 
 export type GetStacksNameExportParams = {
-/**
- * Include the .env file, which may contain secrets
- */
-includeEnv?: boolean;
+  /** Include the .env file, which may contain secrets */
+  includeEnv?: boolean;
 };

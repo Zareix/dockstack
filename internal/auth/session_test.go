@@ -26,6 +26,7 @@ CREATE TABLE users (
     username TEXT UNIQUE,
     avatar TEXT NOT NULL DEFAULT '',
     role TEXT NOT NULL DEFAULT 'user',
+    disabled_at INTEGER,
     created_at INTEGER NOT NULL,
     updated_at INTEGER NOT NULL
 );
