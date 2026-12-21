@@ -17,10 +17,12 @@ import {
 import { Button } from "#/components/ui/button"
 import { getGetNetworksQueryKey, useDeleteNetworksName } from "#/lib/api/generated/default/default"
 import type { NetworkInfo } from "#/lib/api/generated/model"
+import { useSession } from "#/lib/app-context/session"
 
 export function NetworkActions({ network }: { network: NetworkInfo }) {
   const [open, setOpen] = useState(false)
   const queryClient = useQueryClient()
+  const { isAdmin } = useSession()
 
   const removeM = useDeleteNetworksName({
     mutation: {
@@ -33,6 +35,8 @@ export function NetworkActions({ network }: { network: NetworkInfo }) {
   })
 
   const removable = network.status === "unused"
+
+  if (!isAdmin) return null
 
   return (
     <AlertDialog open={open} onOpenChange={setOpen}>

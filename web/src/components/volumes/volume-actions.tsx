@@ -5,9 +5,11 @@ import { toast } from "sonner"
 import { Button } from "#/components/ui/button"
 import { getGetVolumesQueryKey, useDeleteVolumesName } from "#/lib/api/generated/default/default"
 import type { VolumeInfo } from "#/lib/api/generated/model"
+import { useSession } from "#/lib/app-context/session"
 
 export function VolumeActions({ volume }: { volume: VolumeInfo }) {
   const queryClient = useQueryClient()
+  const { isAdmin } = useSession()
 
   const removeM = useDeleteVolumesName({
     mutation: {
@@ -18,6 +20,8 @@ export function VolumeActions({ volume }: { volume: VolumeInfo }) {
       onError: (e) => toast.error(e.message),
     },
   })
+
+  if (!isAdmin) return null
 
   return (
     <Button

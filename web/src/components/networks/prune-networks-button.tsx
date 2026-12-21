@@ -16,10 +16,12 @@ import {
 } from "#/components/ui/alert-dialog"
 import { Button } from "#/components/ui/button"
 import { getGetNetworksQueryKey, usePostNetworksPrune } from "#/lib/api/generated/default/default"
+import { useSession } from "#/lib/app-context/session"
 
 export function PruneNetworksButton() {
   const [open, setOpen] = useState(false)
   const queryClient = useQueryClient()
+  const { isAdmin } = useSession()
 
   const pruneM = usePostNetworksPrune({
     mutation: {
@@ -31,6 +33,8 @@ export function PruneNetworksButton() {
       onError: (e) => toast.error(e.message),
     },
   })
+
+  if (!isAdmin) return null
 
   return (
     <AlertDialog open={open} onOpenChange={setOpen}>

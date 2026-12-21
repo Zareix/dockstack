@@ -19,6 +19,18 @@ type ApiKey struct {
 	UpdatedAt       int64
 }
 
+type AuditLog struct {
+	ID        string
+	UserID    string
+	UserName  string
+	UserEmail string
+	Action    string
+	Target    string
+	Result    string
+	Detail    string
+	CreatedAt int64
+}
+
 type Credential struct {
 	UserID       string
 	PasswordHash string
@@ -75,6 +87,7 @@ type User struct {
 	Role          string
 	CreatedAt     int64
 	UpdatedAt     int64
+	DisabledAt    *int64
 }
 
 type WebauthnChallenge struct {

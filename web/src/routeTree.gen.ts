@@ -23,7 +23,9 @@ import { Route as AuthResetPasswordRouteImport } from './routes/auth/reset-passw
 import { Route as AuthSignInRouteImport } from './routes/auth/sign-in'
 import { Route as PrivateSettingsIndexRouteImport } from './routes/_private/settings/index'
 import { Route as PrivateSettingsAccountRouteImport } from './routes/_private/settings/account'
+import { Route as PrivateSettingsAuditRouteImport } from './routes/_private/settings/audit'
 import { Route as PrivateSettingsSecurityRouteImport } from './routes/_private/settings/security'
+import { Route as PrivateSettingsUsersRouteImport } from './routes/_private/settings/users'
 import { Route as PrivateStacksNameRouteImport } from './routes/_private/stacks.$name'
 
 const PrivateRouteRoute = PrivateRouteRouteImport.update({
@@ -95,9 +97,19 @@ const PrivateSettingsAccountRoute = PrivateSettingsAccountRouteImport.update({
   path: '/account',
   getParentRoute: () => PrivateSettingsRouteRoute,
 } as any)
+const PrivateSettingsAuditRoute = PrivateSettingsAuditRouteImport.update({
+  id: '/audit',
+  path: '/audit',
+  getParentRoute: () => PrivateSettingsRouteRoute,
+} as any)
 const PrivateSettingsSecurityRoute = PrivateSettingsSecurityRouteImport.update({
   id: '/security',
   path: '/security',
+  getParentRoute: () => PrivateSettingsRouteRoute,
+} as any)
+const PrivateSettingsUsersRoute = PrivateSettingsUsersRouteImport.update({
+  id: '/users',
+  path: '/users',
   getParentRoute: () => PrivateSettingsRouteRoute,
 } as any)
 const PrivateStacksNameRoute = PrivateStacksNameRouteImport.update({
@@ -119,7 +131,9 @@ export interface FileRoutesByFullPath {
   '/auth/sign-in': typeof AuthSignInRoute
   '/auth/': typeof AuthIndexRoute
   '/settings/account': typeof PrivateSettingsAccountRoute
+  '/settings/audit': typeof PrivateSettingsAuditRoute
   '/settings/security': typeof PrivateSettingsSecurityRoute
+  '/settings/users': typeof PrivateSettingsUsersRoute
   '/stacks/$name': typeof PrivateStacksNameRoute
   '/settings/': typeof PrivateSettingsIndexRoute
 }
@@ -134,7 +148,9 @@ export interface FileRoutesByTo {
   '/': typeof PrivateIndexRoute
   '/auth': typeof AuthIndexRoute
   '/settings/account': typeof PrivateSettingsAccountRoute
+  '/settings/audit': typeof PrivateSettingsAuditRoute
   '/settings/security': typeof PrivateSettingsSecurityRoute
+  '/settings/users': typeof PrivateSettingsUsersRoute
   '/stacks/$name': typeof PrivateStacksNameRoute
   '/settings': typeof PrivateSettingsIndexRoute
 }
@@ -153,7 +169,9 @@ export interface FileRoutesById {
   '/_private/': typeof PrivateIndexRoute
   '/auth/': typeof AuthIndexRoute
   '/_private/settings/account': typeof PrivateSettingsAccountRoute
+  '/_private/settings/audit': typeof PrivateSettingsAuditRoute
   '/_private/settings/security': typeof PrivateSettingsSecurityRoute
+  '/_private/settings/users': typeof PrivateSettingsUsersRoute
   '/_private/stacks/$name': typeof PrivateStacksNameRoute
   '/_private/settings/': typeof PrivateSettingsIndexRoute
 }
@@ -172,7 +190,9 @@ export interface FileRouteTypes {
     | '/auth/sign-in'
     | '/auth/'
     | '/settings/account'
+    | '/settings/audit'
     | '/settings/security'
+    | '/settings/users'
     | '/stacks/$name'
     | '/settings/'
   fileRoutesByTo: FileRoutesByTo
@@ -187,7 +207,9 @@ export interface FileRouteTypes {
     | '/'
     | '/auth'
     | '/settings/account'
+    | '/settings/audit'
     | '/settings/security'
+    | '/settings/users'
     | '/stacks/$name'
     | '/settings'
   id:
@@ -205,7 +227,9 @@ export interface FileRouteTypes {
     | '/_private/'
     | '/auth/'
     | '/_private/settings/account'
+    | '/_private/settings/audit'
     | '/_private/settings/security'
+    | '/_private/settings/users'
     | '/_private/stacks/$name'
     | '/_private/settings/'
   fileRoutesById: FileRoutesById
@@ -315,11 +339,25 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof PrivateSettingsAccountRouteImport
       parentRoute: typeof PrivateSettingsRouteRoute
     }
+    '/_private/settings/audit': {
+      id: '/_private/settings/audit'
+      path: '/audit'
+      fullPath: '/settings/audit'
+      preLoaderRoute: typeof PrivateSettingsAuditRouteImport
+      parentRoute: typeof PrivateSettingsRouteRoute
+    }
     '/_private/settings/security': {
       id: '/_private/settings/security'
       path: '/security'
       fullPath: '/settings/security'
       preLoaderRoute: typeof PrivateSettingsSecurityRouteImport
+      parentRoute: typeof PrivateSettingsRouteRoute
+    }
+    '/_private/settings/users': {
+      id: '/_private/settings/users'
+      path: '/users'
+      fullPath: '/settings/users'
+      preLoaderRoute: typeof PrivateSettingsUsersRouteImport
       parentRoute: typeof PrivateSettingsRouteRoute
     }
     '/_private/stacks/$name': {
@@ -334,13 +372,17 @@ declare module '@tanstack/react-router' {
 
 interface PrivateSettingsRouteRouteChildren {
   PrivateSettingsAccountRoute: typeof PrivateSettingsAccountRoute
+  PrivateSettingsAuditRoute: typeof PrivateSettingsAuditRoute
   PrivateSettingsSecurityRoute: typeof PrivateSettingsSecurityRoute
+  PrivateSettingsUsersRoute: typeof PrivateSettingsUsersRoute
   PrivateSettingsIndexRoute: typeof PrivateSettingsIndexRoute
 }
 
 const PrivateSettingsRouteRouteChildren: PrivateSettingsRouteRouteChildren = {
   PrivateSettingsAccountRoute: PrivateSettingsAccountRoute,
+  PrivateSettingsAuditRoute: PrivateSettingsAuditRoute,
   PrivateSettingsSecurityRoute: PrivateSettingsSecurityRoute,
+  PrivateSettingsUsersRoute: PrivateSettingsUsersRoute,
   PrivateSettingsIndexRoute: PrivateSettingsIndexRoute,
 }
 

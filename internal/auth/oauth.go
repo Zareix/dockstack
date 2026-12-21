@@ -51,6 +51,7 @@ func (s *Store) CreateOAuthUser(ctx context.Context, email string) (*User, error
 		Name:          strings.SplitN(email, "@", 2)[0],
 		Email:         email,
 		EmailVerified: true,
+		Role:          RoleViewer,
 		CreatedAt:     now,
 		UpdatedAt:     now,
 	})

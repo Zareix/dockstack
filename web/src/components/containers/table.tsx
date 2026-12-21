@@ -4,6 +4,7 @@ import type { ColumnDef, ColumnFiltersState } from "@tanstack/react-table"
 
 import { useGetContainersStats } from "#/lib/api/generated"
 import type { ContainerInfo, ContainerStats } from "#/lib/api/generated/model"
+import { useSession } from "#/lib/app-context/session"
 import { formatSize } from "#/lib/utils"
 
 import { StatusBadge } from "../status-badge"
@@ -24,6 +25,7 @@ type Props = {
 }
 
 export const ContainersTable = ({ data, isLoading, showStack = true, initialFilters }: Props) => {
+  const { isAdmin } = useSession()
   const statsQuery = useGetContainersStats({ query: { refetchInterval: 5000 } })
   const statsMap = new Map<string, ContainerStats>(
     (statsQuery.data ?? []).map((s) => [s.containerId, s]),
@@ -160,7 +162,7 @@ export const ContainersTable = ({ data, isLoading, showStack = true, initialFilt
       },
       enableSorting: false,
     },
-    {
+    isAdmin && {
       id: "actions",
       cell: ({ row }) => (
         <div className="text-right">

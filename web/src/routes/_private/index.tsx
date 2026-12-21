@@ -40,6 +40,7 @@ import {
 } from "#/lib/api/generated/default/default"
 import type { Stack } from "#/lib/api/generated/model"
 import { streamStackAction } from "#/lib/api/sse"
+import { useSession } from "#/lib/app-context/session"
 
 export const Route = createFileRoute("/_private/")({
   component: Home,
@@ -163,6 +164,7 @@ function StackActions({ name, updateAvailable }: { name: string; updateAvailable
 
 function Home() {
   const navigate = useNavigate()
+  const { isAdmin } = useSession()
   const stacksQuery = useGetStacks({
     query: { refetchInterval: 5000 },
   })
@@ -173,7 +175,7 @@ function Home() {
     query: { refetchInterval: 30_000, staleTime: 30_000, retry: 1 },
   })
 
-  const columns: ColumnDef<DataTableFeatures, Stack>[] = [
+  const columns: (ColumnDef<DataTableFeatures, Stack> | false)[] = [
     {
       accessorKey: "name",
       filterFn: "includesString",
@@ -216,7 +218,7 @@ function Home() {
       ),
       cell: ({ row }) => <StatusBadge status={row.getValue("status")} />,
     },
-    {
+    isAdmin && {
       id: "actions",
       cell: ({ row }) => (
         <div className="text-right" data-row-action>
@@ -233,12 +235,14 @@ function Home() {
     <>
       <div className="mb-6 flex items-center">
         <h1 className="text-3xl font-bold">Stacks</h1>
-        <div className="ml-auto flex items-center gap-2">
-          <CreateStackButton />
-        </div>
+        {isAdmin && (
+          <div className="ml-auto flex items-center gap-2">
+            <CreateStackButton />
+          </div>
+        )}
       </div>
       <DataTable
-        columns={columns}
+        columns={columns.filter((c): c is ColumnDef<DataTableFeatures, Stack> => Boolean(c))}
         data={stacksQuery.data ?? []}
         isLoading={stacksQuery.isLoading}
         toolbar={(table) => (

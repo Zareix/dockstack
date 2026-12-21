@@ -13,6 +13,7 @@ type SessionValue = {
   session: GetAuthSessionQueryResult | null
   isLoading: boolean
   isAuthenticated: boolean
+  isAdmin: boolean
   logout: () => Promise<void>
 }
 
@@ -37,6 +38,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     session: authSessionQuery.data ?? null,
     isLoading: authSessionQuery.isLoading,
     isAuthenticated: authSessionQuery.isSuccess,
+    isAdmin: authSessionQuery.data?.user.role === "admin",
     logout,
   }
 

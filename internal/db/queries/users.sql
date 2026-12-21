@@ -27,3 +27,12 @@ WHERE id = ?;
 
 -- name: ChangeUserEmail :exec
 UPDATE users SET email = ?, updated_at = ? WHERE id = ?;
+
+-- name: ListUsers :many
+SELECT * FROM users ORDER BY created_at ASC;
+
+-- name: SetUserRole :exec
+UPDATE users SET role = ?, updated_at = ? WHERE id = ?;
+
+-- name: SetUserDisabled :exec
+UPDATE users SET disabled_at = ?, updated_at = ? WHERE id = ?;

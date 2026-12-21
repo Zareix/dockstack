@@ -28,8 +28,10 @@ func (d *Deps) handleImagesPrune(ctx context.Context, _ *struct{}) (*web.DataOut
 	res, err := d.Docker.ImagePrune(ctx)
 	if err != nil {
 		web.LogError(web.RequestFrom(ctx), err)
+		d.Audit(ctx, "image.prune", "", err)
 		return nil, huma.Error500InternalServerError("failed to prune images")
 	}
+	d.Audit(ctx, "image.prune", "", nil)
 	return &web.DataOutput[dockerapi.PruneResult]{Body: res}, nil
 }
 
@@ -41,14 +43,16 @@ func (d *Deps) handleImageRemove(ctx context.Context, in *idInput) (*web.OKRespo
 	}
 	if err := d.Docker.ImageRemove(ctx, in.ID); err != nil {
 		web.LogError(web.RequestFrom(ctx), err)
+		d.Audit(ctx, "image.remove", in.ID, err)
 		return nil, huma.Error500InternalServerError("failed to remove image")
 	}
+	d.Audit(ctx, "image.remove", in.ID, nil)
 	return web.OK(), nil
 }
 
 func (d *Deps) registerImages(api huma.API) {
 	huma.Get(api, "/api/images", d.handleImagesList, d.AuthMW)
 	huma.Get(api, "/api/images/stale", d.handleImagesStale, d.AuthMW)
-	huma.Post(api, "/api/images/prune", d.handleImagesPrune, d.AuthMW)
-	huma.Delete(api, "/api/images/{id}", d.handleImageRemove, d.AuthMW)
+	huma.Post(api, "/api/images/prune", d.handleImagesPrune, d.AdminMW)
+	huma.Delete(api, "/api/images/{id}", d.handleImageRemove, d.AdminMW)
 }

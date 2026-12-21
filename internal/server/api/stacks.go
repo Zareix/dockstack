@@ -194,17 +194,20 @@ func (d *Deps) handleStackFilesSave(ctx context.Context, in *struct {
 	}
 	if err := os.WriteFile(composePath, []byte(req.Compose), 0o644); err != nil {
 		web.LogError(web.RequestFrom(ctx), err)
+		d.Audit(ctx, "stack.files.save", in.Name, err)
 		return nil, huma.Error500InternalServerError("failed to save compose file")
 	}
 	if req.Env != nil {
 		if err := os.WriteFile(filepath.Join(dir, in.Name, ".env"), []byte(*req.Env), 0o644); err != nil {
 			web.LogError(web.RequestFrom(ctx), err)
+			d.Audit(ctx, "stack.files.save", in.Name, err)
 			return nil, huma.Error500InternalServerError("failed to save env file")
 		}
 	}
 	resp := &stackFilesSaveResponse{}
 	resp.Body.Success = true
 	resp.Body.Diagnostics = d.Stacks.ValidateCompose(ctx, in.Name)
+	d.Audit(ctx, "stack.files.save", in.Name, nil)
 	return resp, nil
 }
 
@@ -294,11 +297,13 @@ func (d *Deps) handleStackImport(ctx context.Context, in *stackImportInput) (*st
 		return nil, huma.Error409Conflict("stack already exists")
 	}
 	if err := d.Stacks.ImportStack(data.Name, data.File, data.File.Size); err != nil {
+		d.Audit(ctx, "stack.import", data.Name, err)
 		if errors.Is(err, dockerapi.ErrStackExists) {
 			return nil, huma.Error409Conflict("stack already exists")
 		}
 		return nil, huma.Error400BadRequest(err.Error())
 	}
+	d.Audit(ctx, "stack.import", data.Name, nil)
 	resp := &stackImportResponse{}
 	resp.Body.Name = data.Name
 	return resp, nil
@@ -325,13 +330,16 @@ func (d *Deps) handleStackCreate(ctx context.Context, in *struct {
 	dir := filepath.Join(d.Stacks.Dir(), in.Body.Name)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		web.LogError(web.RequestFrom(ctx), err)
+		d.Audit(ctx, "stack.create", in.Body.Name, err)
 		return nil, huma.Error500InternalServerError("failed to create stack directory")
 	}
 	template := "services:\n  app:\n    image: " + in.Body.Name + "\n    container_name: " + in.Body.Name + "_app\n"
 	if err := os.WriteFile(filepath.Join(dir, "compose.yaml"), []byte(template), 0o644); err != nil {
 		web.LogError(web.RequestFrom(ctx), err)
+		d.Audit(ctx, "stack.create", in.Body.Name, err)
 		return nil, huma.Error500InternalServerError("failed to write starter compose file")
 	}
+	d.Audit(ctx, "stack.create", in.Body.Name, nil)
 	return web.OK(), nil
 }
 
@@ -342,12 +350,15 @@ func (d *Deps) handleStackCreateEnv(ctx context.Context, in *nameInput) (*web.OK
 	dir := filepath.Join(d.Stacks.Dir(), in.Name)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		web.LogError(web.RequestFrom(ctx), err)
+		d.Audit(ctx, "stack.env.create", in.Name, err)
 		return nil, huma.Error500InternalServerError("failed to access stack directory")
 	}
 	if err := os.WriteFile(filepath.Join(dir, ".env"), []byte("# VAR1=example\n"), 0o644); err != nil {
 		web.LogError(web.RequestFrom(ctx), err)
+		d.Audit(ctx, "stack.env.create", in.Name, err)
 		return nil, huma.Error500InternalServerError("failed to write env file")
 	}
+	d.Audit(ctx, "stack.env.create", in.Name, nil)
 	return web.OK(), nil
 }
 
@@ -387,6 +398,7 @@ func (d *Deps) handleStackRename(ctx context.Context, in *struct {
 	if _, err := d.Stacks.FindComposePath(in.Name); err == nil {
 		if err := d.Stacks.RunCompose(ctx, in.Name, "down"); err != nil {
 			web.LogError(web.RequestFrom(ctx), err)
+			d.Audit(ctx, "stack.rename", in.Name, err)
 			return nil, huma.Error500InternalServerError("failed to bring stack down")
 		}
 	}
@@ -397,14 +409,17 @@ func (d *Deps) handleStackRename(ctx context.Context, in *struct {
 	}
 	if err := os.Rename(oldDir, newDir); err != nil {
 		web.LogError(web.RequestFrom(ctx), err)
+		d.Audit(ctx, "stack.rename", in.Name, err)
 		return nil, huma.Error500InternalServerError("failed to rename stack directory")
 	}
 	if _, err := d.Stacks.FindComposePath(in.Body.Name); err == nil {
 		if err := d.Stacks.RunCompose(ctx, in.Body.Name, upArgs...); err != nil {
 			web.LogError(web.RequestFrom(ctx), err)
+			d.Audit(ctx, "stack.rename", in.Name, err)
 			return nil, huma.Error500InternalServerError("stack renamed but failed to start it")
 		}
 	}
+	d.RecordAudit(ctx, nil, "stack.rename", in.Name, "success", "new="+in.Body.Name)
 	return web.OK(), nil
 }
 
@@ -414,6 +429,7 @@ func (d *Deps) handleStackDestroy(ctx context.Context, in *nameInput) (*web.OKRe
 	}
 	if err := d.Stacks.RunCompose(ctx, in.Name, "down"); err != nil {
 		web.LogError(web.RequestFrom(ctx), err)
+		d.Audit(ctx, "stack.destroy", in.Name, err)
 		return nil, huma.Error500InternalServerError("failed to bring stack down")
 	}
 	dir := filepath.Join(d.Stacks.Dir(), in.Name)
@@ -422,13 +438,16 @@ func (d *Deps) handleStackDestroy(ctx context.Context, in *nameInput) (*web.OKRe
 	}
 	if err := os.RemoveAll(dir); err != nil {
 		web.LogError(web.RequestFrom(ctx), err)
+		d.Audit(ctx, "stack.destroy", in.Name, err)
 		return nil, huma.Error500InternalServerError("failed to remove stack directory")
 	}
+	d.Audit(ctx, "stack.destroy", in.Name, nil)
 	return web.OK(), nil
 }
 
 func (d *Deps) handleStacksRedeploy(ctx context.Context, _ *struct{}) (*web.ListOutput[dockerapi.RedeployResult], error) {
 	results := d.Stacks.RedeployAllRunning(ctx, d.Cfg.RedeploySkip)
+	d.Audit(ctx, "stacks.redeploy", "all", nil)
 	return &web.ListOutput[dockerapi.RedeployResult]{Body: results}, nil
 }
 
@@ -450,11 +469,13 @@ func (d *Deps) handleStackRedeploy(ctx context.Context, in *nameInput) (*web.Dat
 	res, err := d.Stacks.RedeployStack(ctx, in.Name)
 	if err != nil {
 		web.LogError(web.RequestFrom(ctx), err)
+		d.Audit(ctx, "stack.redeploy", in.Name, err)
 		return nil, huma.Error500InternalServerError("redeploy failed")
 	}
 	if res.Action == "redeployed" {
 		d.Docker.InvalidateRemoteDigests()
 	}
+	d.Audit(ctx, "stack.redeploy", in.Name, nil)
 	return &web.DataOutput[dockerapi.RedeployResult]{Body: res}, nil
 }
 
@@ -462,20 +483,25 @@ func (d *Deps) handleStackAction(ctx context.Context, in *nameInput, action stac
 	if err := validateStackName(in.Name); err != nil {
 		return nil, err
 	}
+	auditAction := "stack." + action.path
 	for _, args := range action.cmds {
 		if err := d.Stacks.RunCompose(ctx, in.Name, args...); err != nil {
 			web.LogError(web.RequestFrom(ctx), err)
+			d.Audit(ctx, auditAction, in.Name, err)
 			return nil, huma.Error500InternalServerError("compose command failed")
 		}
 	}
 	if action.invalidatesDigests() {
 		d.Docker.InvalidateRemoteDigests()
 	}
+	d.Audit(ctx, auditAction, in.Name, nil)
 	return web.OK(), nil
 }
 
 func (d *Deps) handleStackActionStream(w http.ResponseWriter, r *http.Request, action stackAction) {
 	name := chi.URLParam(r, "name")
+	ctx := r.Context()
+	auditAction := "stack." + action.path + ".stream"
 	if !stackNameRe.MatchString(name) {
 		web.WriteError(w, http.StatusBadRequest, "invalid stack name")
 		return
@@ -487,9 +513,10 @@ func (d *Deps) handleStackActionStream(w http.ResponseWriter, r *http.Request, a
 	}
 	headersSet := false
 	for _, args := range action.cmds {
-		lines, waitErr, err := d.Stacks.StreamCompose(r.Context(), name, args...)
+		lines, waitErr, err := d.Stacks.StreamCompose(ctx, name, args...)
 		if err != nil {
 			web.LogError(r, err)
+			d.Audit(ctx, auditAction, name, err)
 			if !headersSet {
 				web.WriteError(w, http.StatusInternalServerError, "failed to start compose command")
 				return
@@ -514,6 +541,7 @@ func (d *Deps) handleStackActionStream(w http.ResponseWriter, r *http.Request, a
 			flusher.Flush()
 		}
 		if err := <-waitErr; err != nil {
+			d.Audit(ctx, auditAction, name, err)
 			if _, writeErr := w.Write([]byte("data: Error: compose command failed: " + err.Error() + "\n\n")); writeErr != nil {
 				return
 			}
@@ -524,12 +552,13 @@ func (d *Deps) handleStackActionStream(w http.ResponseWriter, r *http.Request, a
 	if action.invalidatesDigests() {
 		d.Docker.InvalidateRemoteDigests()
 	}
+	d.Audit(ctx, auditAction, name, nil)
 }
 
 func (d *Deps) registerStacks(api huma.API, router chi.Router) {
 	huma.Get(api, "/api/stacks", d.handleStacksList, d.AuthMW)
-	huma.Post(api, "/api/stacks", d.handleStackCreate, d.AuthMW)
-	huma.Post(api, "/api/stacks/import", d.handleStackImport, d.AuthMW)
+	huma.Post(api, "/api/stacks", d.handleStackCreate, d.AdminMW)
+	huma.Post(api, "/api/stacks/import", d.handleStackImport, d.AdminMW)
 	exportOp := huma.Operation{
 		OperationID: "get-stacks-name-export",
 		Method:      http.MethodGet,
@@ -552,24 +581,24 @@ func (d *Deps) registerStacks(api huma.API, router chi.Router) {
 	huma.Get(api, "/api/stacks/{name}", d.handleStackGet, d.AuthMW)
 	huma.Get(api, "/api/stacks/{name}/containers", d.handleStackContainers, d.AuthMW)
 	huma.Get(api, "/api/stacks/{name}/files", d.handleStackFilesGet, d.AuthMW)
-	huma.Put(api, "/api/stacks/{name}/files", d.handleStackFilesSave, d.AuthMW)
+	huma.Put(api, "/api/stacks/{name}/files", d.handleStackFilesSave, d.AdminMW)
 	huma.Post(api, "/api/stacks/{name}/validate", d.handleStackValidate, d.AuthMW)
-	huma.Post(api, "/api/stacks/{name}/env", d.handleStackCreateEnv, d.AuthMW)
-	huma.Post(api, "/api/stacks/{name}/rename", d.handleStackRename, d.AuthMW)
-	huma.Delete(api, "/api/stacks/{name}", d.handleStackDestroy, d.AuthMW)
+	huma.Post(api, "/api/stacks/{name}/env", d.handleStackCreateEnv, d.AdminMW)
+	huma.Post(api, "/api/stacks/{name}/rename", d.handleStackRename, d.AdminMW)
+	huma.Delete(api, "/api/stacks/{name}", d.handleStackDestroy, d.AdminMW)
 	for _, a := range stackActions {
 		action := a
 		huma.Register(api, huma.Operation{
 			Method:      "POST",
 			Path:        "/api/stacks/{name}/" + action.path,
 			OperationID: "post-stack-action-" + action.path,
-			Middlewares: huma.Middlewares{d.HumaRequireAuth},
+			Middlewares: huma.Middlewares{d.HumaRequireAuth, d.HumaRequireAdmin},
 		}, func(ctx context.Context, in *nameInput) (*web.OKResponse, error) {
 			return d.handleStackAction(ctx, in, action)
 		})
 	}
 	router.Group(func(gr chi.Router) {
-		gr.Use(d.RequireSession)
+		gr.Use(d.RequireSession, d.RequireAdmin)
 		for _, a := range stackActions {
 			action := a
 			gr.Post("/api/stacks/{name}/"+action.path+"/stream", func(w http.ResponseWriter, req *http.Request) {
@@ -583,8 +612,8 @@ func (d *Deps) registerStacks(api huma.API, router chi.Router) {
 		Path:        "/api/stacks/{name}/redeploy",
 		OperationID: "post-stack-action-redeploy",
 	}
-	d.AuthMW(&redeployOp)
+	d.AdminMW(&redeployOp)
 	huma.Register(api, redeployOp, d.handleStackRedeploy)
 
-	huma.Post(api, "/api/stacks/redeploy", d.handleStacksRedeploy, d.AuthMW)
+	huma.Post(api, "/api/stacks/redeploy", d.handleStacksRedeploy, d.AdminMW)
 }

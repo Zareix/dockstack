@@ -18,6 +18,7 @@ SELECT
     u.username AS user_username,
     u.avatar AS user_avatar,
     u.role AS user_role,
+    u.disabled_at AS user_disabled_at,
     u.created_at AS user_created_at,
     u.updated_at AS user_updated_at
 FROM sessions s
@@ -38,3 +39,6 @@ DELETE FROM sessions WHERE user_id = ? AND id != ?;
 
 -- name: DeleteSessionByTokenHash :exec
 DELETE FROM sessions WHERE token_hash = ?;
+
+-- name: DeleteSessionsByUser :exec
+DELETE FROM sessions WHERE user_id = ?;

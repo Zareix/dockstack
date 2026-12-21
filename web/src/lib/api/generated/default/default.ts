@@ -25,6 +25,7 @@ import type {
 import type {
   ApiError,
   ApiKeyResponse,
+  AuditEntryResponse,
   AuthSessionResponse,
   ChangeEmailRequest,
   ChangePasswordRequest,
@@ -33,7 +34,9 @@ import type {
   ContainerStats,
   CreateAPIKeyOutputBody,
   CreateAPIKeyRequest,
+  CreateUserRequest,
   ForgotPasswordRequest,
+  GetAuditLogParams,
   GetImagesStale200,
   GetSessionResponseBody,
   GetStacksDrift200,
@@ -64,8 +67,10 @@ import type {
   StackImportResponseBody,
   StackRenameRequest,
   StackValidateRequest,
+  UpdateUserAccessRequest,
   UpdateUserRequest,
   UserBody,
+  UserResponse,
   UsernameAvailableOutputBody,
   UsernameAvailableRequest,
   VolumeInfo
@@ -94,16 +99,52 @@ type UnionToIntersection<U> =
 type DistributeReadOnlyOverUnions<T> = T extends any ? NonReadonly<T> : never;
 
 type Writable<T> = Pick<T, WritableKeys<T>>;
-type NonReadonly<T> = [T] extends [UnionToIntersection<T>] ? {
-  [P in keyof Writable<T>]: T[P] extends object
+type NonReadonly<T> = T extends string | number | boolean | bigint | symbol | null | undefined ? T
+: T extends (...args: never[]) => unknown ? T
+: T extends Blob ? T
+: T extends readonly unknown[] ? (
+  number extends T['length']
+    ? '0' extends keyof T
+      ? { [P in keyof T]: NonReadonly<T[P]> }
+      : T extends readonly [...unknown[], unknown]
+        ? { [P in keyof T]: NonReadonly<T[P]> }
+        : T extends unknown[]
+          ? Array<NonReadonly<T[number]>>
+          : ReadonlyArray<NonReadonly<T[number]>>
+    : { [P in keyof T]: NonReadonly<T[P]> }
+)
+: T extends object ? [T] extends [UnionToIntersection<T>] ? {
+  [P in keyof Writable<T>]: T[P] extends Blob
+    ? T[P]
+    : T[P] extends object
     ? NonReadonly<NonNullable<T[P]>>
     : T[P];
-} : DistributeReadOnlyOverUnions<T>;
+} : DistributeReadOnlyOverUnions<T> : T;
 
 
 
 type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
 
+
+const getHeaders = (...sources: (RequestInit['headers'] | Record<string, string | number | boolean | bigint | readonly string[] | undefined>)[]) => {
+  const seen = new Set<string>();
+  const layers: [string, string | readonly string[]][][] = [];
+  for (const source of sources.reverse()) {
+    if (!source) continue;
+    const entries = source instanceof Headers
+      ? source.entries()
+      : Symbol.iterator in source
+        ? Array.from(source as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string])
+        : Object.entries<string | number | boolean | bigint | readonly string[] | undefined>(source);
+    const layer: [string, string | readonly string[]][] = [];
+    for (const [name, value] of entries) {
+      if (value !== undefined && !seen.has(name.toLowerCase())) layer.push([name, typeof value === 'object' ? value : String(value)]);
+    }
+    for (const [name] of layer) seen.add(name.toLowerCase());
+    layers.push(layer);
+  }
+  return Object.fromEntries(layers.reverse().flat()) as Extract<RequestInit['headers'], Record<string, unknown>>;
+};
 
 
 const withQueryKey = <T extends object, K>(query: T, queryKey: K): T & { queryKey: K } => {
@@ -120,6 +161,113 @@ const withQueryKey = <T extends object, K>(query: T, queryKey: K): T & { queryKe
   }
   return result;
 };
+
+export const getGetAuditLogUrl = (params?: GetAuditLogParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/audit-log?${stringifiedParams}` : `/api/audit-log`
+}
+
+/**
+ * @summary GET /api/audit-log
+ */
+export const getAuditLog = async (params?: GetAuditLogParams, options?: Parameters<typeof orvalInstance>[1]): Promise<AuditEntryResponse[] | null> => {
+
+  return orvalInstance<AuditEntryResponse[] | null>(getGetAuditLogUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetAuditLogQueryKey = (params?: GetAuditLogParams,) => {
+    return [
+    `/api/audit-log`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getGetAuditLogQueryOptions = <TData = Awaited<ReturnType<typeof getAuditLog>>, TError = ErrorType<ApiError>>(params?: GetAuditLogParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAuditLog>>, TError, TData>>, request?: SecondParameter<typeof orvalInstance>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetAuditLogQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getAuditLog>>> = ({ signal }) => getAuditLog(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getAuditLog>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetAuditLogQueryResult = NonNullable<Awaited<ReturnType<typeof getAuditLog>>>
+export type GetAuditLogQueryError = ErrorType<ApiError>
+
+
+/** @summary GET /api/audit-log */
+export function useGetAuditLog<TData = Awaited<ReturnType<typeof getAuditLog>>, TError = ErrorType<ApiError>>(
+ params: undefined |  GetAuditLogParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAuditLog>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getAuditLog>>,
+          TError,
+          Awaited<ReturnType<typeof getAuditLog>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof orvalInstance>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary GET /api/audit-log */
+export function useGetAuditLog<TData = Awaited<ReturnType<typeof getAuditLog>>, TError = ErrorType<ApiError>>(
+ params?: GetAuditLogParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAuditLog>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getAuditLog>>,
+          TError,
+          Awaited<ReturnType<typeof getAuditLog>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof orvalInstance>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary GET /api/audit-log */
+export function useGetAuditLog<TData = Awaited<ReturnType<typeof getAuditLog>>, TError = ErrorType<ApiError>>(
+ params?: GetAuditLogParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAuditLog>>, TError, TData>>, request?: SecondParameter<typeof orvalInstance>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary GET /api/audit-log */
+export function useGetAuditLog<TData = Awaited<ReturnType<typeof getAuditLog>>, TError = ErrorType<ApiError>>(
+ params?: GetAuditLogParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAuditLog>>, TError, TData>>, request?: SecondParameter<typeof orvalInstance>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetAuditLogQueryOptions(params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
 
 export const getGetAuthApiKeysUrl = () => {
 
@@ -176,6 +324,7 @@ export type GetAuthApiKeysQueryResult = NonNullable<Awaited<ReturnType<typeof ge
 export type GetAuthApiKeysQueryError = ErrorType<ApiError>
 
 
+/** @summary GET /api/auth/api-keys */
 export function useGetAuthApiKeys<TData = Awaited<ReturnType<typeof getAuthApiKeys>>, TError = ErrorType<ApiError>>(
   options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAuthApiKeys>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
@@ -186,6 +335,7 @@ export function useGetAuthApiKeys<TData = Awaited<ReturnType<typeof getAuthApiKe
       >, request?: SecondParameter<typeof orvalInstance>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary GET /api/auth/api-keys */
 export function useGetAuthApiKeys<TData = Awaited<ReturnType<typeof getAuthApiKeys>>, TError = ErrorType<ApiError>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAuthApiKeys>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
@@ -196,14 +346,12 @@ export function useGetAuthApiKeys<TData = Awaited<ReturnType<typeof getAuthApiKe
       >, request?: SecondParameter<typeof orvalInstance>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary GET /api/auth/api-keys */
 export function useGetAuthApiKeys<TData = Awaited<ReturnType<typeof getAuthApiKeys>>, TError = ErrorType<ApiError>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAuthApiKeys>>, TError, TData>>, request?: SecondParameter<typeof orvalInstance>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/**
- * @summary GET /api/auth/api-keys
- */
-
+/** @summary GET /api/auth/api-keys */
 export function useGetAuthApiKeys<TData = Awaited<ReturnType<typeof getAuthApiKeys>>, TError = ErrorType<ApiError>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAuthApiKeys>>, TError, TData>>, request?: SecondParameter<typeof orvalInstance>}
  , queryClient?: QueryClient
@@ -234,25 +382,11 @@ export const getPostAuthApiKeysUrl = () => {
  */
 export const postAuthApiKeys = async (createAPIKeyRequest: NonReadonly<CreateAPIKeyRequest>, options?: Parameters<typeof orvalInstance>[1]): Promise<CreateAPIKeyOutputBody> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return orvalInstance<CreateAPIKeyOutputBody>(getPostAuthApiKeysUrl(),
+  return orvalInstance<CreateAPIKeyOutputBody>(getPostAuthApiKeysUrl(),
   {
     ...options,
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(createAPIKeyRequest)
   }
 );}
@@ -295,9 +429,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type PostAuthApiKeysMutationError = ErrorType<ApiError>
     export type PostAuthApiKeysMutationVariables = {data: NonReadonly<CreateAPIKeyRequest>}
 
-    /**
- * @summary POST /api/auth/api-keys
- */
+    /** @summary POST /api/auth/api-keys */
 export const usePostAuthApiKeys = <TError = ErrorType<ApiError>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof postAuthApiKeys>>, TError,PostAuthApiKeysMutationVariables, TContext>, request?: SecondParameter<typeof orvalInstance>}
  , queryClient?: QueryClient): UseMutationResult<
@@ -368,9 +500,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type DeleteAuthApiKeysIdMutationError = ErrorType<ApiError>
     export type DeleteAuthApiKeysIdMutationVariables = {id: string}
 
-    /**
- * @summary DELETE /api/auth/api-keys/{id}
- */
+    /** @summary DELETE /api/auth/api-keys/{id} */
 export const useDeleteAuthApiKeysId = <TError = ErrorType<ApiError>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteAuthApiKeysId>>, TError,DeleteAuthApiKeysIdMutationVariables, TContext>, request?: SecondParameter<typeof orvalInstance>}
  , queryClient?: QueryClient): UseMutationResult<
@@ -394,25 +524,11 @@ export const useDeleteAuthApiKeysId = <TError = ErrorType<ApiError>,
  */
 export const postAuthChangeEmail = async (changeEmailRequest: NonReadonly<ChangeEmailRequest>, options?: Parameters<typeof orvalInstance>[1]): Promise<OKResponseBody> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return orvalInstance<OKResponseBody>(getPostAuthChangeEmailUrl(),
+  return orvalInstance<OKResponseBody>(getPostAuthChangeEmailUrl(),
   {
     ...options,
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(changeEmailRequest)
   }
 );}
@@ -455,9 +571,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type PostAuthChangeEmailMutationError = ErrorType<ApiError>
     export type PostAuthChangeEmailMutationVariables = {data: NonReadonly<ChangeEmailRequest>}
 
-    /**
- * @summary POST /api/auth/change-email
- */
+    /** @summary POST /api/auth/change-email */
 export const usePostAuthChangeEmail = <TError = ErrorType<ApiError>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof postAuthChangeEmail>>, TError,PostAuthChangeEmailMutationVariables, TContext>, request?: SecondParameter<typeof orvalInstance>}
  , queryClient?: QueryClient): UseMutationResult<
@@ -481,25 +595,11 @@ export const usePostAuthChangeEmail = <TError = ErrorType<ApiError>,
  */
 export const postAuthChangePassword = async (changePasswordRequest: NonReadonly<ChangePasswordRequest>, options?: Parameters<typeof orvalInstance>[1]): Promise<OKResponseBody> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return orvalInstance<OKResponseBody>(getPostAuthChangePasswordUrl(),
+  return orvalInstance<OKResponseBody>(getPostAuthChangePasswordUrl(),
   {
     ...options,
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(changePasswordRequest)
   }
 );}
@@ -542,9 +642,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type PostAuthChangePasswordMutationError = ErrorType<ApiError>
     export type PostAuthChangePasswordMutationVariables = {data: NonReadonly<ChangePasswordRequest>}
 
-    /**
- * @summary POST /api/auth/change-password
- */
+    /** @summary POST /api/auth/change-password */
 export const usePostAuthChangePassword = <TError = ErrorType<ApiError>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof postAuthChangePassword>>, TError,PostAuthChangePasswordMutationVariables, TContext>, request?: SecondParameter<typeof orvalInstance>}
  , queryClient?: QueryClient): UseMutationResult<
@@ -568,25 +666,11 @@ export const usePostAuthChangePassword = <TError = ErrorType<ApiError>,
  */
 export const postAuthForgotPassword = async (forgotPasswordRequest: NonReadonly<ForgotPasswordRequest>, options?: Parameters<typeof orvalInstance>[1]): Promise<OKResponseBody> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return orvalInstance<OKResponseBody>(getPostAuthForgotPasswordUrl(),
+  return orvalInstance<OKResponseBody>(getPostAuthForgotPasswordUrl(),
   {
     ...options,
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(forgotPasswordRequest)
   }
 );}
@@ -629,9 +713,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type PostAuthForgotPasswordMutationError = ErrorType<ApiError>
     export type PostAuthForgotPasswordMutationVariables = {data: NonReadonly<ForgotPasswordRequest>}
 
-    /**
- * @summary POST /api/auth/forgot-password
- */
+    /** @summary POST /api/auth/forgot-password */
 export const usePostAuthForgotPassword = <TError = ErrorType<ApiError>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof postAuthForgotPassword>>, TError,PostAuthForgotPasswordMutationVariables, TContext>, request?: SecondParameter<typeof orvalInstance>}
  , queryClient?: QueryClient): UseMutationResult<
@@ -655,25 +737,11 @@ export const usePostAuthForgotPassword = <TError = ErrorType<ApiError>,
  */
 export const postAuthIsUsernameAvailable = async (usernameAvailableRequest: NonReadonly<UsernameAvailableRequest>, options?: Parameters<typeof orvalInstance>[1]): Promise<UsernameAvailableOutputBody> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return orvalInstance<UsernameAvailableOutputBody>(getPostAuthIsUsernameAvailableUrl(),
+  return orvalInstance<UsernameAvailableOutputBody>(getPostAuthIsUsernameAvailableUrl(),
   {
     ...options,
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(usernameAvailableRequest)
   }
 );}
@@ -716,9 +784,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type PostAuthIsUsernameAvailableMutationError = ErrorType<ApiError>
     export type PostAuthIsUsernameAvailableMutationVariables = {data: NonReadonly<UsernameAvailableRequest>}
 
-    /**
- * @summary POST /api/auth/is-username-available
- */
+    /** @summary POST /api/auth/is-username-available */
 export const usePostAuthIsUsernameAvailable = <TError = ErrorType<ApiError>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof postAuthIsUsernameAvailable>>, TError,PostAuthIsUsernameAvailableMutationVariables, TContext>, request?: SecondParameter<typeof orvalInstance>}
  , queryClient?: QueryClient): UseMutationResult<
@@ -789,9 +855,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type PostAuthPasskeyAuthBeginMutationError = ErrorType<ApiError>
 
 
-    /**
- * @summary POST /api/auth/passkey/auth/begin
- */
+    /** @summary POST /api/auth/passkey/auth/begin */
 export const usePostAuthPasskeyAuthBegin = <TError = ErrorType<ApiError>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof postAuthPasskeyAuthBegin>>, TError,void, TContext>, request?: SecondParameter<typeof orvalInstance>}
  , queryClient?: QueryClient): UseMutationResult<
@@ -815,25 +879,11 @@ export const usePostAuthPasskeyAuthBegin = <TError = ErrorType<ApiError>,
  */
 export const postAuthPasskeyAuthFinish = async (passkeyAuthFinishRequest: NonReadonly<PasskeyAuthFinishRequest>, options?: Parameters<typeof orvalInstance>[1]): Promise<UserBody> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return orvalInstance<UserBody>(getPostAuthPasskeyAuthFinishUrl(),
+  return orvalInstance<UserBody>(getPostAuthPasskeyAuthFinishUrl(),
   {
     ...options,
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(passkeyAuthFinishRequest)
   }
 );}
@@ -876,9 +926,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type PostAuthPasskeyAuthFinishMutationError = ErrorType<ApiError>
     export type PostAuthPasskeyAuthFinishMutationVariables = {data: NonReadonly<PasskeyAuthFinishRequest>}
 
-    /**
- * @summary POST /api/auth/passkey/auth/finish
- */
+    /** @summary POST /api/auth/passkey/auth/finish */
 export const usePostAuthPasskeyAuthFinish = <TError = ErrorType<ApiError>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof postAuthPasskeyAuthFinish>>, TError,PostAuthPasskeyAuthFinishMutationVariables, TContext>, request?: SecondParameter<typeof orvalInstance>}
  , queryClient?: QueryClient): UseMutationResult<
@@ -949,9 +997,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type PostAuthPasskeyRegisterBeginMutationError = ErrorType<ApiError>
 
 
-    /**
- * @summary POST /api/auth/passkey/register/begin
- */
+    /** @summary POST /api/auth/passkey/register/begin */
 export const usePostAuthPasskeyRegisterBegin = <TError = ErrorType<ApiError>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof postAuthPasskeyRegisterBegin>>, TError,void, TContext>, request?: SecondParameter<typeof orvalInstance>}
  , queryClient?: QueryClient): UseMutationResult<
@@ -975,25 +1021,11 @@ export const usePostAuthPasskeyRegisterBegin = <TError = ErrorType<ApiError>,
  */
 export const postAuthPasskeyRegisterFinish = async (passkeyRegisterFinishRequest: NonReadonly<PasskeyRegisterFinishRequest>, options?: Parameters<typeof orvalInstance>[1]): Promise<PasskeyRegisterFinishOutputBody> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return orvalInstance<PasskeyRegisterFinishOutputBody>(getPostAuthPasskeyRegisterFinishUrl(),
+  return orvalInstance<PasskeyRegisterFinishOutputBody>(getPostAuthPasskeyRegisterFinishUrl(),
   {
     ...options,
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(passkeyRegisterFinishRequest)
   }
 );}
@@ -1036,9 +1068,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type PostAuthPasskeyRegisterFinishMutationError = ErrorType<ApiError>
     export type PostAuthPasskeyRegisterFinishMutationVariables = {data: NonReadonly<PasskeyRegisterFinishRequest>}
 
-    /**
- * @summary POST /api/auth/passkey/register/finish
- */
+    /** @summary POST /api/auth/passkey/register/finish */
 export const usePostAuthPasskeyRegisterFinish = <TError = ErrorType<ApiError>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof postAuthPasskeyRegisterFinish>>, TError,PostAuthPasskeyRegisterFinishMutationVariables, TContext>, request?: SecondParameter<typeof orvalInstance>}
  , queryClient?: QueryClient): UseMutationResult<
@@ -1109,9 +1139,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type DeleteAuthPasskeyIdMutationError = ErrorType<ApiError>
     export type DeleteAuthPasskeyIdMutationVariables = {id: string}
 
-    /**
- * @summary DELETE /api/auth/passkey/{id}
- */
+    /** @summary DELETE /api/auth/passkey/{id} */
 export const useDeleteAuthPasskeyId = <TError = ErrorType<ApiError>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteAuthPasskeyId>>, TError,DeleteAuthPasskeyIdMutationVariables, TContext>, request?: SecondParameter<typeof orvalInstance>}
  , queryClient?: QueryClient): UseMutationResult<
@@ -1177,6 +1205,7 @@ export type GetAuthPasskeysQueryResult = NonNullable<Awaited<ReturnType<typeof g
 export type GetAuthPasskeysQueryError = ErrorType<ApiError>
 
 
+/** @summary GET /api/auth/passkeys */
 export function useGetAuthPasskeys<TData = Awaited<ReturnType<typeof getAuthPasskeys>>, TError = ErrorType<ApiError>>(
   options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAuthPasskeys>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
@@ -1187,6 +1216,7 @@ export function useGetAuthPasskeys<TData = Awaited<ReturnType<typeof getAuthPass
       >, request?: SecondParameter<typeof orvalInstance>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary GET /api/auth/passkeys */
 export function useGetAuthPasskeys<TData = Awaited<ReturnType<typeof getAuthPasskeys>>, TError = ErrorType<ApiError>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAuthPasskeys>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
@@ -1197,14 +1227,12 @@ export function useGetAuthPasskeys<TData = Awaited<ReturnType<typeof getAuthPass
       >, request?: SecondParameter<typeof orvalInstance>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary GET /api/auth/passkeys */
 export function useGetAuthPasskeys<TData = Awaited<ReturnType<typeof getAuthPasskeys>>, TError = ErrorType<ApiError>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAuthPasskeys>>, TError, TData>>, request?: SecondParameter<typeof orvalInstance>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/**
- * @summary GET /api/auth/passkeys
- */
-
+/** @summary GET /api/auth/passkeys */
 export function useGetAuthPasskeys<TData = Awaited<ReturnType<typeof getAuthPasskeys>>, TError = ErrorType<ApiError>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAuthPasskeys>>, TError, TData>>, request?: SecondParameter<typeof orvalInstance>}
  , queryClient?: QueryClient
@@ -1277,6 +1305,7 @@ export type GetAuthProvidersQueryResult = NonNullable<Awaited<ReturnType<typeof 
 export type GetAuthProvidersQueryError = ErrorType<ApiError>
 
 
+/** @summary GET /api/auth/providers */
 export function useGetAuthProviders<TData = Awaited<ReturnType<typeof getAuthProviders>>, TError = ErrorType<ApiError>>(
   options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAuthProviders>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
@@ -1287,6 +1316,7 @@ export function useGetAuthProviders<TData = Awaited<ReturnType<typeof getAuthPro
       >, request?: SecondParameter<typeof orvalInstance>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary GET /api/auth/providers */
 export function useGetAuthProviders<TData = Awaited<ReturnType<typeof getAuthProviders>>, TError = ErrorType<ApiError>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAuthProviders>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
@@ -1297,14 +1327,12 @@ export function useGetAuthProviders<TData = Awaited<ReturnType<typeof getAuthPro
       >, request?: SecondParameter<typeof orvalInstance>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary GET /api/auth/providers */
 export function useGetAuthProviders<TData = Awaited<ReturnType<typeof getAuthProviders>>, TError = ErrorType<ApiError>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAuthProviders>>, TError, TData>>, request?: SecondParameter<typeof orvalInstance>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/**
- * @summary GET /api/auth/providers
- */
-
+/** @summary GET /api/auth/providers */
 export function useGetAuthProviders<TData = Awaited<ReturnType<typeof getAuthProviders>>, TError = ErrorType<ApiError>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAuthProviders>>, TError, TData>>, request?: SecondParameter<typeof orvalInstance>}
  , queryClient?: QueryClient
@@ -1335,25 +1363,11 @@ export const getPostAuthResetPasswordUrl = () => {
  */
 export const postAuthResetPassword = async (resetPasswordRequest: NonReadonly<ResetPasswordRequest>, options?: Parameters<typeof orvalInstance>[1]): Promise<OKResponseBody> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return orvalInstance<OKResponseBody>(getPostAuthResetPasswordUrl(),
+  return orvalInstance<OKResponseBody>(getPostAuthResetPasswordUrl(),
   {
     ...options,
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(resetPasswordRequest)
   }
 );}
@@ -1396,9 +1410,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type PostAuthResetPasswordMutationError = ErrorType<ApiError>
     export type PostAuthResetPasswordMutationVariables = {data: NonReadonly<ResetPasswordRequest>}
 
-    /**
- * @summary POST /api/auth/reset-password
- */
+    /** @summary POST /api/auth/reset-password */
 export const usePostAuthResetPassword = <TError = ErrorType<ApiError>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof postAuthResetPassword>>, TError,PostAuthResetPasswordMutationVariables, TContext>, request?: SecondParameter<typeof orvalInstance>}
  , queryClient?: QueryClient): UseMutationResult<
@@ -1464,6 +1476,7 @@ export type GetAuthSessionQueryResult = NonNullable<Awaited<ReturnType<typeof ge
 export type GetAuthSessionQueryError = ErrorType<ApiError>
 
 
+/** @summary GET /api/auth/session */
 export function useGetAuthSession<TData = Awaited<ReturnType<typeof getAuthSession>>, TError = ErrorType<ApiError>>(
   options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAuthSession>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
@@ -1474,6 +1487,7 @@ export function useGetAuthSession<TData = Awaited<ReturnType<typeof getAuthSessi
       >, request?: SecondParameter<typeof orvalInstance>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary GET /api/auth/session */
 export function useGetAuthSession<TData = Awaited<ReturnType<typeof getAuthSession>>, TError = ErrorType<ApiError>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAuthSession>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
@@ -1484,14 +1498,12 @@ export function useGetAuthSession<TData = Awaited<ReturnType<typeof getAuthSessi
       >, request?: SecondParameter<typeof orvalInstance>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary GET /api/auth/session */
 export function useGetAuthSession<TData = Awaited<ReturnType<typeof getAuthSession>>, TError = ErrorType<ApiError>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAuthSession>>, TError, TData>>, request?: SecondParameter<typeof orvalInstance>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/**
- * @summary GET /api/auth/session
- */
-
+/** @summary GET /api/auth/session */
 export function useGetAuthSession<TData = Awaited<ReturnType<typeof getAuthSession>>, TError = ErrorType<ApiError>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAuthSession>>, TError, TData>>, request?: SecondParameter<typeof orvalInstance>}
  , queryClient?: QueryClient
@@ -1564,6 +1576,7 @@ export type GetAuthSessionsQueryResult = NonNullable<Awaited<ReturnType<typeof g
 export type GetAuthSessionsQueryError = ErrorType<ApiError>
 
 
+/** @summary GET /api/auth/sessions */
 export function useGetAuthSessions<TData = Awaited<ReturnType<typeof getAuthSessions>>, TError = ErrorType<ApiError>>(
   options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAuthSessions>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
@@ -1574,6 +1587,7 @@ export function useGetAuthSessions<TData = Awaited<ReturnType<typeof getAuthSess
       >, request?: SecondParameter<typeof orvalInstance>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary GET /api/auth/sessions */
 export function useGetAuthSessions<TData = Awaited<ReturnType<typeof getAuthSessions>>, TError = ErrorType<ApiError>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAuthSessions>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
@@ -1584,14 +1598,12 @@ export function useGetAuthSessions<TData = Awaited<ReturnType<typeof getAuthSess
       >, request?: SecondParameter<typeof orvalInstance>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary GET /api/auth/sessions */
 export function useGetAuthSessions<TData = Awaited<ReturnType<typeof getAuthSessions>>, TError = ErrorType<ApiError>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAuthSessions>>, TError, TData>>, request?: SecondParameter<typeof orvalInstance>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/**
- * @summary GET /api/auth/sessions
- */
-
+/** @summary GET /api/auth/sessions */
 export function useGetAuthSessions<TData = Awaited<ReturnType<typeof getAuthSessions>>, TError = ErrorType<ApiError>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAuthSessions>>, TError, TData>>, request?: SecondParameter<typeof orvalInstance>}
  , queryClient?: QueryClient
@@ -1669,9 +1681,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type PostAuthSessionsRevokeOthersMutationError = ErrorType<ApiError>
 
 
-    /**
- * @summary POST /api/auth/sessions/revoke-others
- */
+    /** @summary POST /api/auth/sessions/revoke-others */
 export const usePostAuthSessionsRevokeOthers = <TError = ErrorType<ApiError>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof postAuthSessionsRevokeOthers>>, TError,void, TContext>, request?: SecondParameter<typeof orvalInstance>}
  , queryClient?: QueryClient): UseMutationResult<
@@ -1742,9 +1752,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type PostAuthSessionsIdRevokeMutationError = ErrorType<ApiError>
     export type PostAuthSessionsIdRevokeMutationVariables = {id: string}
 
-    /**
- * @summary POST /api/auth/sessions/{id}/revoke
- */
+    /** @summary POST /api/auth/sessions/{id}/revoke */
 export const usePostAuthSessionsIdRevoke = <TError = ErrorType<ApiError>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof postAuthSessionsIdRevoke>>, TError,PostAuthSessionsIdRevokeMutationVariables, TContext>, request?: SecondParameter<typeof orvalInstance>}
  , queryClient?: QueryClient): UseMutationResult<
@@ -1768,25 +1776,11 @@ export const usePostAuthSessionsIdRevoke = <TError = ErrorType<ApiError>,
  */
 export const postAuthSignInEmail = async (signInRequest: NonReadonly<SignInRequest>, options?: Parameters<typeof orvalInstance>[1]): Promise<UserBody> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return orvalInstance<UserBody>(getPostAuthSignInEmailUrl(),
+  return orvalInstance<UserBody>(getPostAuthSignInEmailUrl(),
   {
     ...options,
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(signInRequest)
   }
 );}
@@ -1829,9 +1823,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type PostAuthSignInEmailMutationError = ErrorType<ApiError>
     export type PostAuthSignInEmailMutationVariables = {data: NonReadonly<SignInRequest>}
 
-    /**
- * @summary POST /api/auth/sign-in/email
- */
+    /** @summary POST /api/auth/sign-in/email */
 export const usePostAuthSignInEmail = <TError = ErrorType<ApiError>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof postAuthSignInEmail>>, TError,PostAuthSignInEmailMutationVariables, TContext>, request?: SecondParameter<typeof orvalInstance>}
  , queryClient?: QueryClient): UseMutationResult<
@@ -1855,25 +1847,11 @@ export const usePostAuthSignInEmail = <TError = ErrorType<ApiError>,
  */
 export const postAuthSignInUsername = async (signInUsernameRequest: NonReadonly<SignInUsernameRequest>, options?: Parameters<typeof orvalInstance>[1]): Promise<UserBody> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return orvalInstance<UserBody>(getPostAuthSignInUsernameUrl(),
+  return orvalInstance<UserBody>(getPostAuthSignInUsernameUrl(),
   {
     ...options,
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(signInUsernameRequest)
   }
 );}
@@ -1916,9 +1894,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type PostAuthSignInUsernameMutationError = ErrorType<ApiError>
     export type PostAuthSignInUsernameMutationVariables = {data: NonReadonly<SignInUsernameRequest>}
 
-    /**
- * @summary POST /api/auth/sign-in/username
- */
+    /** @summary POST /api/auth/sign-in/username */
 export const usePostAuthSignInUsername = <TError = ErrorType<ApiError>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof postAuthSignInUsername>>, TError,PostAuthSignInUsernameMutationVariables, TContext>, request?: SecondParameter<typeof orvalInstance>}
  , queryClient?: QueryClient): UseMutationResult<
@@ -1989,9 +1965,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type PostAuthSignOutMutationError = ErrorType<ApiError>
 
 
-    /**
- * @summary POST /api/auth/sign-out
- */
+    /** @summary POST /api/auth/sign-out */
 export const usePostAuthSignOut = <TError = ErrorType<ApiError>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof postAuthSignOut>>, TError,void, TContext>, request?: SecondParameter<typeof orvalInstance>}
  , queryClient?: QueryClient): UseMutationResult<
@@ -2015,25 +1989,11 @@ export const usePostAuthSignOut = <TError = ErrorType<ApiError>,
  */
 export const patchAuthUser = async (updateUserRequest: NonReadonly<UpdateUserRequest>, options?: Parameters<typeof orvalInstance>[1]): Promise<UserBody> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return orvalInstance<UserBody>(getPatchAuthUserUrl(),
+  return orvalInstance<UserBody>(getPatchAuthUserUrl(),
   {
     ...options,
     method: 'PATCH',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(updateUserRequest)
   }
 );}
@@ -2076,9 +2036,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type PatchAuthUserMutationError = ErrorType<ApiError>
     export type PatchAuthUserMutationVariables = {data: NonReadonly<UpdateUserRequest>}
 
-    /**
- * @summary PATCH /api/auth/user
- */
+    /** @summary PATCH /api/auth/user */
 export const usePatchAuthUser = <TError = ErrorType<ApiError>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof patchAuthUser>>, TError,PatchAuthUserMutationVariables, TContext>, request?: SecondParameter<typeof orvalInstance>}
  , queryClient?: QueryClient): UseMutationResult<
@@ -2144,6 +2102,7 @@ export type GetContainersQueryResult = NonNullable<Awaited<ReturnType<typeof get
 export type GetContainersQueryError = ErrorType<ApiError>
 
 
+/** @summary GET /api/containers */
 export function useGetContainers<TData = Awaited<ReturnType<typeof getContainers>>, TError = ErrorType<ApiError>>(
   options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getContainers>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
@@ -2154,6 +2113,7 @@ export function useGetContainers<TData = Awaited<ReturnType<typeof getContainers
       >, request?: SecondParameter<typeof orvalInstance>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary GET /api/containers */
 export function useGetContainers<TData = Awaited<ReturnType<typeof getContainers>>, TError = ErrorType<ApiError>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getContainers>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
@@ -2164,14 +2124,12 @@ export function useGetContainers<TData = Awaited<ReturnType<typeof getContainers
       >, request?: SecondParameter<typeof orvalInstance>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary GET /api/containers */
 export function useGetContainers<TData = Awaited<ReturnType<typeof getContainers>>, TError = ErrorType<ApiError>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getContainers>>, TError, TData>>, request?: SecondParameter<typeof orvalInstance>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/**
- * @summary GET /api/containers
- */
-
+/** @summary GET /api/containers */
 export function useGetContainers<TData = Awaited<ReturnType<typeof getContainers>>, TError = ErrorType<ApiError>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getContainers>>, TError, TData>>, request?: SecondParameter<typeof orvalInstance>}
  , queryClient?: QueryClient
@@ -2249,9 +2207,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type PostContainersPruneMutationError = ErrorType<ApiError>
 
 
-    /**
- * @summary POST /api/containers/prune
- */
+    /** @summary POST /api/containers/prune */
 export const usePostContainersPrune = <TError = ErrorType<ApiError>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof postContainersPrune>>, TError,void, TContext>, request?: SecondParameter<typeof orvalInstance>}
  , queryClient?: QueryClient): UseMutationResult<
@@ -2317,6 +2273,7 @@ export type GetContainersStatsQueryResult = NonNullable<Awaited<ReturnType<typeo
 export type GetContainersStatsQueryError = ErrorType<ApiError>
 
 
+/** @summary GET /api/containers/stats */
 export function useGetContainersStats<TData = Awaited<ReturnType<typeof getContainersStats>>, TError = ErrorType<ApiError>>(
   options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getContainersStats>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
@@ -2327,6 +2284,7 @@ export function useGetContainersStats<TData = Awaited<ReturnType<typeof getConta
       >, request?: SecondParameter<typeof orvalInstance>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary GET /api/containers/stats */
 export function useGetContainersStats<TData = Awaited<ReturnType<typeof getContainersStats>>, TError = ErrorType<ApiError>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getContainersStats>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
@@ -2337,14 +2295,12 @@ export function useGetContainersStats<TData = Awaited<ReturnType<typeof getConta
       >, request?: SecondParameter<typeof orvalInstance>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary GET /api/containers/stats */
 export function useGetContainersStats<TData = Awaited<ReturnType<typeof getContainersStats>>, TError = ErrorType<ApiError>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getContainersStats>>, TError, TData>>, request?: SecondParameter<typeof orvalInstance>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/**
- * @summary GET /api/containers/stats
- */
-
+/** @summary GET /api/containers/stats */
 export function useGetContainersStats<TData = Awaited<ReturnType<typeof getContainersStats>>, TError = ErrorType<ApiError>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getContainersStats>>, TError, TData>>, request?: SecondParameter<typeof orvalInstance>}
  , queryClient?: QueryClient
@@ -2422,9 +2378,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type DeleteContainersIdMutationError = ErrorType<ApiError>
     export type DeleteContainersIdMutationVariables = {id: string}
 
-    /**
- * @summary DELETE /api/containers/{id}
- */
+    /** @summary DELETE /api/containers/{id} */
 export const useDeleteContainersId = <TError = ErrorType<ApiError>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteContainersId>>, TError,DeleteContainersIdMutationVariables, TContext>, request?: SecondParameter<typeof orvalInstance>}
  , queryClient?: QueryClient): UseMutationResult<
@@ -2495,9 +2449,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type PostContainersIdRestartMutationError = ErrorType<ApiError>
     export type PostContainersIdRestartMutationVariables = {id: string}
 
-    /**
- * @summary POST /api/containers/{id}/restart
- */
+    /** @summary POST /api/containers/{id}/restart */
 export const usePostContainersIdRestart = <TError = ErrorType<ApiError>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof postContainersIdRestart>>, TError,PostContainersIdRestartMutationVariables, TContext>, request?: SecondParameter<typeof orvalInstance>}
  , queryClient?: QueryClient): UseMutationResult<
@@ -2568,9 +2520,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type PostContainersIdStartMutationError = ErrorType<ApiError>
     export type PostContainersIdStartMutationVariables = {id: string}
 
-    /**
- * @summary POST /api/containers/{id}/start
- */
+    /** @summary POST /api/containers/{id}/start */
 export const usePostContainersIdStart = <TError = ErrorType<ApiError>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof postContainersIdStart>>, TError,PostContainersIdStartMutationVariables, TContext>, request?: SecondParameter<typeof orvalInstance>}
  , queryClient?: QueryClient): UseMutationResult<
@@ -2641,9 +2591,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type PostContainersIdStopMutationError = ErrorType<ApiError>
     export type PostContainersIdStopMutationVariables = {id: string}
 
-    /**
- * @summary POST /api/containers/{id}/stop
- */
+    /** @summary POST /api/containers/{id}/stop */
 export const usePostContainersIdStop = <TError = ErrorType<ApiError>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof postContainersIdStop>>, TError,PostContainersIdStopMutationVariables, TContext>, request?: SecondParameter<typeof orvalInstance>}
  , queryClient?: QueryClient): UseMutationResult<
@@ -2709,6 +2657,7 @@ export type GetHealthQueryResult = NonNullable<Awaited<ReturnType<typeof getHeal
 export type GetHealthQueryError = ErrorType<ApiError>
 
 
+/** @summary GET /api/health */
 export function useGetHealth<TData = Awaited<ReturnType<typeof getHealth>>, TError = ErrorType<ApiError>>(
   options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getHealth>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
@@ -2719,6 +2668,7 @@ export function useGetHealth<TData = Awaited<ReturnType<typeof getHealth>>, TErr
       >, request?: SecondParameter<typeof orvalInstance>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary GET /api/health */
 export function useGetHealth<TData = Awaited<ReturnType<typeof getHealth>>, TError = ErrorType<ApiError>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getHealth>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
@@ -2729,14 +2679,12 @@ export function useGetHealth<TData = Awaited<ReturnType<typeof getHealth>>, TErr
       >, request?: SecondParameter<typeof orvalInstance>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary GET /api/health */
 export function useGetHealth<TData = Awaited<ReturnType<typeof getHealth>>, TError = ErrorType<ApiError>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getHealth>>, TError, TData>>, request?: SecondParameter<typeof orvalInstance>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/**
- * @summary GET /api/health
- */
-
+/** @summary GET /api/health */
 export function useGetHealth<TData = Awaited<ReturnType<typeof getHealth>>, TError = ErrorType<ApiError>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getHealth>>, TError, TData>>, request?: SecondParameter<typeof orvalInstance>}
  , queryClient?: QueryClient
@@ -2809,6 +2757,7 @@ export type GetImagesQueryResult = NonNullable<Awaited<ReturnType<typeof getImag
 export type GetImagesQueryError = ErrorType<ApiError>
 
 
+/** @summary GET /api/images */
 export function useGetImages<TData = Awaited<ReturnType<typeof getImages>>, TError = ErrorType<ApiError>>(
   options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getImages>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
@@ -2819,6 +2768,7 @@ export function useGetImages<TData = Awaited<ReturnType<typeof getImages>>, TErr
       >, request?: SecondParameter<typeof orvalInstance>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary GET /api/images */
 export function useGetImages<TData = Awaited<ReturnType<typeof getImages>>, TError = ErrorType<ApiError>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getImages>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
@@ -2829,14 +2779,12 @@ export function useGetImages<TData = Awaited<ReturnType<typeof getImages>>, TErr
       >, request?: SecondParameter<typeof orvalInstance>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary GET /api/images */
 export function useGetImages<TData = Awaited<ReturnType<typeof getImages>>, TError = ErrorType<ApiError>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getImages>>, TError, TData>>, request?: SecondParameter<typeof orvalInstance>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/**
- * @summary GET /api/images
- */
-
+/** @summary GET /api/images */
 export function useGetImages<TData = Awaited<ReturnType<typeof getImages>>, TError = ErrorType<ApiError>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getImages>>, TError, TData>>, request?: SecondParameter<typeof orvalInstance>}
  , queryClient?: QueryClient
@@ -2914,9 +2862,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type PostImagesPruneMutationError = ErrorType<ApiError>
 
 
-    /**
- * @summary POST /api/images/prune
- */
+    /** @summary POST /api/images/prune */
 export const usePostImagesPrune = <TError = ErrorType<ApiError>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof postImagesPrune>>, TError,void, TContext>, request?: SecondParameter<typeof orvalInstance>}
  , queryClient?: QueryClient): UseMutationResult<
@@ -2982,6 +2928,7 @@ export type GetImagesStaleQueryResult = NonNullable<Awaited<ReturnType<typeof ge
 export type GetImagesStaleQueryError = ErrorType<ApiError>
 
 
+/** @summary GET /api/images/stale */
 export function useGetImagesStale<TData = Awaited<ReturnType<typeof getImagesStale>>, TError = ErrorType<ApiError>>(
   options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getImagesStale>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
@@ -2992,6 +2939,7 @@ export function useGetImagesStale<TData = Awaited<ReturnType<typeof getImagesSta
       >, request?: SecondParameter<typeof orvalInstance>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary GET /api/images/stale */
 export function useGetImagesStale<TData = Awaited<ReturnType<typeof getImagesStale>>, TError = ErrorType<ApiError>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getImagesStale>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
@@ -3002,14 +2950,12 @@ export function useGetImagesStale<TData = Awaited<ReturnType<typeof getImagesSta
       >, request?: SecondParameter<typeof orvalInstance>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary GET /api/images/stale */
 export function useGetImagesStale<TData = Awaited<ReturnType<typeof getImagesStale>>, TError = ErrorType<ApiError>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getImagesStale>>, TError, TData>>, request?: SecondParameter<typeof orvalInstance>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/**
- * @summary GET /api/images/stale
- */
-
+/** @summary GET /api/images/stale */
 export function useGetImagesStale<TData = Awaited<ReturnType<typeof getImagesStale>>, TError = ErrorType<ApiError>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getImagesStale>>, TError, TData>>, request?: SecondParameter<typeof orvalInstance>}
  , queryClient?: QueryClient
@@ -3087,9 +3033,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type DeleteImagesIdMutationError = ErrorType<ApiError>
     export type DeleteImagesIdMutationVariables = {id: string}
 
-    /**
- * @summary DELETE /api/images/{id}
- */
+    /** @summary DELETE /api/images/{id} */
 export const useDeleteImagesId = <TError = ErrorType<ApiError>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteImagesId>>, TError,DeleteImagesIdMutationVariables, TContext>, request?: SecondParameter<typeof orvalInstance>}
  , queryClient?: QueryClient): UseMutationResult<
@@ -3155,6 +3099,7 @@ export type GetNetworksQueryResult = NonNullable<Awaited<ReturnType<typeof getNe
 export type GetNetworksQueryError = ErrorType<ApiError>
 
 
+/** @summary GET /api/networks */
 export function useGetNetworks<TData = Awaited<ReturnType<typeof getNetworks>>, TError = ErrorType<ApiError>>(
   options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getNetworks>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
@@ -3165,6 +3110,7 @@ export function useGetNetworks<TData = Awaited<ReturnType<typeof getNetworks>>, 
       >, request?: SecondParameter<typeof orvalInstance>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary GET /api/networks */
 export function useGetNetworks<TData = Awaited<ReturnType<typeof getNetworks>>, TError = ErrorType<ApiError>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getNetworks>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
@@ -3175,14 +3121,12 @@ export function useGetNetworks<TData = Awaited<ReturnType<typeof getNetworks>>, 
       >, request?: SecondParameter<typeof orvalInstance>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary GET /api/networks */
 export function useGetNetworks<TData = Awaited<ReturnType<typeof getNetworks>>, TError = ErrorType<ApiError>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getNetworks>>, TError, TData>>, request?: SecondParameter<typeof orvalInstance>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/**
- * @summary GET /api/networks
- */
-
+/** @summary GET /api/networks */
 export function useGetNetworks<TData = Awaited<ReturnType<typeof getNetworks>>, TError = ErrorType<ApiError>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getNetworks>>, TError, TData>>, request?: SecondParameter<typeof orvalInstance>}
  , queryClient?: QueryClient
@@ -3260,9 +3204,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type PostNetworksPruneMutationError = ErrorType<ApiError>
 
 
-    /**
- * @summary POST /api/networks/prune
- */
+    /** @summary POST /api/networks/prune */
 export const usePostNetworksPrune = <TError = ErrorType<ApiError>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof postNetworksPrune>>, TError,void, TContext>, request?: SecondParameter<typeof orvalInstance>}
  , queryClient?: QueryClient): UseMutationResult<
@@ -3333,9 +3275,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type DeleteNetworksNameMutationError = ErrorType<ApiError>
     export type DeleteNetworksNameMutationVariables = {name: string}
 
-    /**
- * @summary DELETE /api/networks/{name}
- */
+    /** @summary DELETE /api/networks/{name} */
 export const useDeleteNetworksName = <TError = ErrorType<ApiError>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteNetworksName>>, TError,DeleteNetworksNameMutationVariables, TContext>, request?: SecondParameter<typeof orvalInstance>}
  , queryClient?: QueryClient): UseMutationResult<
@@ -3401,6 +3341,7 @@ export type GetSettingsQueryResult = NonNullable<Awaited<ReturnType<typeof getSe
 export type GetSettingsQueryError = ErrorType<ApiError>
 
 
+/** @summary GET /api/settings */
 export function useGetSettings<TData = Awaited<ReturnType<typeof getSettings>>, TError = ErrorType<ApiError>>(
   options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getSettings>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
@@ -3411,6 +3352,7 @@ export function useGetSettings<TData = Awaited<ReturnType<typeof getSettings>>, 
       >, request?: SecondParameter<typeof orvalInstance>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary GET /api/settings */
 export function useGetSettings<TData = Awaited<ReturnType<typeof getSettings>>, TError = ErrorType<ApiError>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getSettings>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
@@ -3421,14 +3363,12 @@ export function useGetSettings<TData = Awaited<ReturnType<typeof getSettings>>, 
       >, request?: SecondParameter<typeof orvalInstance>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary GET /api/settings */
 export function useGetSettings<TData = Awaited<ReturnType<typeof getSettings>>, TError = ErrorType<ApiError>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getSettings>>, TError, TData>>, request?: SecondParameter<typeof orvalInstance>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/**
- * @summary GET /api/settings
- */
-
+/** @summary GET /api/settings */
 export function useGetSettings<TData = Awaited<ReturnType<typeof getSettings>>, TError = ErrorType<ApiError>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getSettings>>, TError, TData>>, request?: SecondParameter<typeof orvalInstance>}
  , queryClient?: QueryClient
@@ -3501,6 +3441,7 @@ export type GetStacksQueryResult = NonNullable<Awaited<ReturnType<typeof getStac
 export type GetStacksQueryError = ErrorType<ApiError>
 
 
+/** @summary GET /api/stacks */
 export function useGetStacks<TData = Awaited<ReturnType<typeof getStacks>>, TError = ErrorType<ApiError>>(
   options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getStacks>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
@@ -3511,6 +3452,7 @@ export function useGetStacks<TData = Awaited<ReturnType<typeof getStacks>>, TErr
       >, request?: SecondParameter<typeof orvalInstance>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary GET /api/stacks */
 export function useGetStacks<TData = Awaited<ReturnType<typeof getStacks>>, TError = ErrorType<ApiError>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getStacks>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
@@ -3521,14 +3463,12 @@ export function useGetStacks<TData = Awaited<ReturnType<typeof getStacks>>, TErr
       >, request?: SecondParameter<typeof orvalInstance>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary GET /api/stacks */
 export function useGetStacks<TData = Awaited<ReturnType<typeof getStacks>>, TError = ErrorType<ApiError>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getStacks>>, TError, TData>>, request?: SecondParameter<typeof orvalInstance>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/**
- * @summary GET /api/stacks
- */
-
+/** @summary GET /api/stacks */
 export function useGetStacks<TData = Awaited<ReturnType<typeof getStacks>>, TError = ErrorType<ApiError>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getStacks>>, TError, TData>>, request?: SecondParameter<typeof orvalInstance>}
  , queryClient?: QueryClient
@@ -3559,25 +3499,11 @@ export const getPostStacksUrl = () => {
  */
 export const postStacks = async (stackCreateRequest: NonReadonly<StackCreateRequest>, options?: Parameters<typeof orvalInstance>[1]): Promise<OKResponseBody> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return orvalInstance<OKResponseBody>(getPostStacksUrl(),
+  return orvalInstance<OKResponseBody>(getPostStacksUrl(),
   {
     ...options,
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(stackCreateRequest)
   }
 );}
@@ -3620,9 +3546,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type PostStacksMutationError = ErrorType<ApiError>
     export type PostStacksMutationVariables = {data: NonReadonly<StackCreateRequest>}
 
-    /**
- * @summary POST /api/stacks
- */
+    /** @summary POST /api/stacks */
 export const usePostStacks = <TError = ErrorType<ApiError>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof postStacks>>, TError,PostStacksMutationVariables, TContext>, request?: SecondParameter<typeof orvalInstance>}
  , queryClient?: QueryClient): UseMutationResult<
@@ -3688,6 +3612,7 @@ export type GetStacksDriftQueryResult = NonNullable<Awaited<ReturnType<typeof ge
 export type GetStacksDriftQueryError = ErrorType<ApiError>
 
 
+/** @summary GET /api/stacks/drift */
 export function useGetStacksDrift<TData = Awaited<ReturnType<typeof getStacksDrift>>, TError = ErrorType<ApiError>>(
   options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getStacksDrift>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
@@ -3698,6 +3623,7 @@ export function useGetStacksDrift<TData = Awaited<ReturnType<typeof getStacksDri
       >, request?: SecondParameter<typeof orvalInstance>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary GET /api/stacks/drift */
 export function useGetStacksDrift<TData = Awaited<ReturnType<typeof getStacksDrift>>, TError = ErrorType<ApiError>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getStacksDrift>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
@@ -3708,14 +3634,12 @@ export function useGetStacksDrift<TData = Awaited<ReturnType<typeof getStacksDri
       >, request?: SecondParameter<typeof orvalInstance>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary GET /api/stacks/drift */
 export function useGetStacksDrift<TData = Awaited<ReturnType<typeof getStacksDrift>>, TError = ErrorType<ApiError>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getStacksDrift>>, TError, TData>>, request?: SecondParameter<typeof orvalInstance>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/**
- * @summary GET /api/stacks/drift
- */
-
+/** @summary GET /api/stacks/drift */
 export function useGetStacksDrift<TData = Awaited<ReturnType<typeof getStacksDrift>>, TError = ErrorType<ApiError>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getStacksDrift>>, TError, TData>>, request?: SecondParameter<typeof orvalInstance>}
  , queryClient?: QueryClient
@@ -3745,21 +3669,30 @@ export const getPostStacksImportUrl = () => {
  * @summary POST /api/stacks/import
  */
 export const postStacksImport = async (postStacksImportBody?: PostStacksImportBody, options?: Parameters<typeof orvalInstance>[1]): Promise<StackImportResponseBody> => {
-    const formData = new FormData();
+    const formData = postStacksImportBody === undefined ? undefined : (() => {
+const formData = new FormData();
 if(postStacksImportBody?.file !== undefined) {
  formData.append(`file`, postStacksImportBody.file);
  }
 if(postStacksImportBody?.name !== undefined) {
  formData.append(`name`, postStacksImportBody.name instanceof Blob ? postStacksImportBody.name : new Blob([postStacksImportBody.name], { type: 'text/plain' }));
  }
+return formData;
+})();
 
-  return orvalInstance<StackImportResponseBody>(getPostStacksImportUrl(),
-  {
+  const requestInit: { body?: unknown } & NonNullable<Parameters<typeof orvalInstance>[1]> = {
     ...options,
     method: 'POST'
-    ,
-    body: formData
+
+
+  };
+  if (formData === undefined) {
+    delete requestInit.body;
+  } else {
+    requestInit.body = formData;
   }
+  return orvalInstance<StackImportResponseBody>(getPostStacksImportUrl(),
+  requestInit
 );}
 
 
@@ -3800,9 +3733,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type PostStacksImportMutationError = ErrorType<ApiError>
     export type PostStacksImportMutationVariables = {data?: PostStacksImportBody}
 
-    /**
- * @summary POST /api/stacks/import
- */
+    /** @summary POST /api/stacks/import */
 export const usePostStacksImport = <TError = ErrorType<ApiError>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof postStacksImport>>, TError,PostStacksImportMutationVariables, TContext>, request?: SecondParameter<typeof orvalInstance>}
  , queryClient?: QueryClient): UseMutationResult<
@@ -3873,9 +3804,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type PostStacksRedeployMutationError = ErrorType<ApiError>
 
 
-    /**
- * @summary POST /api/stacks/redeploy
- */
+    /** @summary POST /api/stacks/redeploy */
 export const usePostStacksRedeploy = <TError = ErrorType<ApiError>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof postStacksRedeploy>>, TError,void, TContext>, request?: SecondParameter<typeof orvalInstance>}
  , queryClient?: QueryClient): UseMutationResult<
@@ -3941,6 +3870,7 @@ export type GetStacksUpdatesQueryResult = NonNullable<Awaited<ReturnType<typeof 
 export type GetStacksUpdatesQueryError = ErrorType<ApiError>
 
 
+/** @summary GET /api/stacks/updates */
 export function useGetStacksUpdates<TData = Awaited<ReturnType<typeof getStacksUpdates>>, TError = ErrorType<ApiError>>(
   options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getStacksUpdates>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
@@ -3951,6 +3881,7 @@ export function useGetStacksUpdates<TData = Awaited<ReturnType<typeof getStacksU
       >, request?: SecondParameter<typeof orvalInstance>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary GET /api/stacks/updates */
 export function useGetStacksUpdates<TData = Awaited<ReturnType<typeof getStacksUpdates>>, TError = ErrorType<ApiError>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getStacksUpdates>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
@@ -3961,14 +3892,12 @@ export function useGetStacksUpdates<TData = Awaited<ReturnType<typeof getStacksU
       >, request?: SecondParameter<typeof orvalInstance>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary GET /api/stacks/updates */
 export function useGetStacksUpdates<TData = Awaited<ReturnType<typeof getStacksUpdates>>, TError = ErrorType<ApiError>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getStacksUpdates>>, TError, TData>>, request?: SecondParameter<typeof orvalInstance>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/**
- * @summary GET /api/stacks/updates
- */
-
+/** @summary GET /api/stacks/updates */
 export function useGetStacksUpdates<TData = Awaited<ReturnType<typeof getStacksUpdates>>, TError = ErrorType<ApiError>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getStacksUpdates>>, TError, TData>>, request?: SecondParameter<typeof orvalInstance>}
  , queryClient?: QueryClient
@@ -4046,9 +3975,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type DeleteStacksNameMutationError = ErrorType<ApiError>
     export type DeleteStacksNameMutationVariables = {name: string}
 
-    /**
- * @summary DELETE /api/stacks/{name}
- */
+    /** @summary DELETE /api/stacks/{name} */
 export const useDeleteStacksName = <TError = ErrorType<ApiError>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteStacksName>>, TError,DeleteStacksNameMutationVariables, TContext>, request?: SecondParameter<typeof orvalInstance>}
  , queryClient?: QueryClient): UseMutationResult<
@@ -4114,6 +4041,7 @@ export type GetStacksNameQueryResult = NonNullable<Awaited<ReturnType<typeof get
 export type GetStacksNameQueryError = ErrorType<ApiError>
 
 
+/** @summary GET /api/stacks/{name} */
 export function useGetStacksName<TData = Awaited<ReturnType<typeof getStacksName>>, TError = ErrorType<ApiError>>(
  name: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getStacksName>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
@@ -4124,6 +4052,7 @@ export function useGetStacksName<TData = Awaited<ReturnType<typeof getStacksName
       >, request?: SecondParameter<typeof orvalInstance>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary GET /api/stacks/{name} */
 export function useGetStacksName<TData = Awaited<ReturnType<typeof getStacksName>>, TError = ErrorType<ApiError>>(
  name: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getStacksName>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
@@ -4134,14 +4063,12 @@ export function useGetStacksName<TData = Awaited<ReturnType<typeof getStacksName
       >, request?: SecondParameter<typeof orvalInstance>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary GET /api/stacks/{name} */
 export function useGetStacksName<TData = Awaited<ReturnType<typeof getStacksName>>, TError = ErrorType<ApiError>>(
  name: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getStacksName>>, TError, TData>>, request?: SecondParameter<typeof orvalInstance>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/**
- * @summary GET /api/stacks/{name}
- */
-
+/** @summary GET /api/stacks/{name} */
 export function useGetStacksName<TData = Awaited<ReturnType<typeof getStacksName>>, TError = ErrorType<ApiError>>(
  name: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getStacksName>>, TError, TData>>, request?: SecondParameter<typeof orvalInstance>}
  , queryClient?: QueryClient
@@ -4214,6 +4141,7 @@ export type GetStacksNameContainersQueryResult = NonNullable<Awaited<ReturnType<
 export type GetStacksNameContainersQueryError = ErrorType<ApiError>
 
 
+/** @summary GET /api/stacks/{name}/containers */
 export function useGetStacksNameContainers<TData = Awaited<ReturnType<typeof getStacksNameContainers>>, TError = ErrorType<ApiError>>(
  name: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getStacksNameContainers>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
@@ -4224,6 +4152,7 @@ export function useGetStacksNameContainers<TData = Awaited<ReturnType<typeof get
       >, request?: SecondParameter<typeof orvalInstance>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary GET /api/stacks/{name}/containers */
 export function useGetStacksNameContainers<TData = Awaited<ReturnType<typeof getStacksNameContainers>>, TError = ErrorType<ApiError>>(
  name: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getStacksNameContainers>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
@@ -4234,14 +4163,12 @@ export function useGetStacksNameContainers<TData = Awaited<ReturnType<typeof get
       >, request?: SecondParameter<typeof orvalInstance>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary GET /api/stacks/{name}/containers */
 export function useGetStacksNameContainers<TData = Awaited<ReturnType<typeof getStacksNameContainers>>, TError = ErrorType<ApiError>>(
  name: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getStacksNameContainers>>, TError, TData>>, request?: SecondParameter<typeof orvalInstance>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/**
- * @summary GET /api/stacks/{name}/containers
- */
-
+/** @summary GET /api/stacks/{name}/containers */
 export function useGetStacksNameContainers<TData = Awaited<ReturnType<typeof getStacksNameContainers>>, TError = ErrorType<ApiError>>(
  name: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getStacksNameContainers>>, TError, TData>>, request?: SecondParameter<typeof orvalInstance>}
  , queryClient?: QueryClient
@@ -4386,9 +4313,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type PostStacksNameEnvMutationError = ErrorType<ApiError>
     export type PostStacksNameEnvMutationVariables = {name: string}
 
-    /**
- * @summary POST /api/stacks/{name}/env
- */
+    /** @summary POST /api/stacks/{name}/env */
 export const usePostStacksNameEnv = <TError = ErrorType<ApiError>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof postStacksNameEnv>>, TError,PostStacksNameEnvMutationVariables, TContext>, request?: SecondParameter<typeof orvalInstance>}
  , queryClient?: QueryClient): UseMutationResult<
@@ -4466,6 +4391,10 @@ export type GetStacksNameExportQueryResult = NonNullable<Awaited<ReturnType<type
 export type GetStacksNameExportQueryError = ErrorType<ApiError>
 
 
+/**
+ * Returns the stack directory as a zip archive. Use `includeEnv` to include the .env file, which may contain secrets.
+ * @summary Export a stack as a zip archive
+ */
 export function useGetStacksNameExport<TData = Awaited<ReturnType<typeof getStacksNameExport>>, TError = ErrorType<ApiError>>(
  name: string,
     params: undefined |  GetStacksNameExportParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getStacksNameExport>>, TError, TData>> & Pick<
@@ -4477,6 +4406,10 @@ export function useGetStacksNameExport<TData = Awaited<ReturnType<typeof getStac
       >, request?: SecondParameter<typeof orvalInstance>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Returns the stack directory as a zip archive. Use `includeEnv` to include the .env file, which may contain secrets.
+ * @summary Export a stack as a zip archive
+ */
 export function useGetStacksNameExport<TData = Awaited<ReturnType<typeof getStacksNameExport>>, TError = ErrorType<ApiError>>(
  name: string,
     params?: GetStacksNameExportParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getStacksNameExport>>, TError, TData>> & Pick<
@@ -4488,15 +4421,19 @@ export function useGetStacksNameExport<TData = Awaited<ReturnType<typeof getStac
       >, request?: SecondParameter<typeof orvalInstance>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * Returns the stack directory as a zip archive. Use `includeEnv` to include the .env file, which may contain secrets.
+ * @summary Export a stack as a zip archive
+ */
 export function useGetStacksNameExport<TData = Awaited<ReturnType<typeof getStacksNameExport>>, TError = ErrorType<ApiError>>(
  name: string,
     params?: GetStacksNameExportParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getStacksNameExport>>, TError, TData>>, request?: SecondParameter<typeof orvalInstance>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
+ * Returns the stack directory as a zip archive. Use `includeEnv` to include the .env file, which may contain secrets.
  * @summary Export a stack as a zip archive
  */
-
 export function useGetStacksNameExport<TData = Awaited<ReturnType<typeof getStacksNameExport>>, TError = ErrorType<ApiError>>(
  name: string,
     params?: GetStacksNameExportParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getStacksNameExport>>, TError, TData>>, request?: SecondParameter<typeof orvalInstance>}
@@ -4570,6 +4507,7 @@ export type GetStacksNameFilesQueryResult = NonNullable<Awaited<ReturnType<typeo
 export type GetStacksNameFilesQueryError = ErrorType<ApiError>
 
 
+/** @summary GET /api/stacks/{name}/files */
 export function useGetStacksNameFiles<TData = Awaited<ReturnType<typeof getStacksNameFiles>>, TError = ErrorType<ApiError>>(
  name: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getStacksNameFiles>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
@@ -4580,6 +4518,7 @@ export function useGetStacksNameFiles<TData = Awaited<ReturnType<typeof getStack
       >, request?: SecondParameter<typeof orvalInstance>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary GET /api/stacks/{name}/files */
 export function useGetStacksNameFiles<TData = Awaited<ReturnType<typeof getStacksNameFiles>>, TError = ErrorType<ApiError>>(
  name: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getStacksNameFiles>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
@@ -4590,14 +4529,12 @@ export function useGetStacksNameFiles<TData = Awaited<ReturnType<typeof getStack
       >, request?: SecondParameter<typeof orvalInstance>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary GET /api/stacks/{name}/files */
 export function useGetStacksNameFiles<TData = Awaited<ReturnType<typeof getStacksNameFiles>>, TError = ErrorType<ApiError>>(
  name: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getStacksNameFiles>>, TError, TData>>, request?: SecondParameter<typeof orvalInstance>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/**
- * @summary GET /api/stacks/{name}/files
- */
-
+/** @summary GET /api/stacks/{name}/files */
 export function useGetStacksNameFiles<TData = Awaited<ReturnType<typeof getStacksNameFiles>>, TError = ErrorType<ApiError>>(
  name: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getStacksNameFiles>>, TError, TData>>, request?: SecondParameter<typeof orvalInstance>}
  , queryClient?: QueryClient
@@ -4629,25 +4566,11 @@ export const getPutStacksNameFilesUrl = (name: string,) => {
 export const putStacksNameFiles = async (name: string,
     stackFilesSaveRequest: NonReadonly<StackFilesSaveRequest>, options?: Parameters<typeof orvalInstance>[1]): Promise<StackFilesSaveResponseBody> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return orvalInstance<StackFilesSaveResponseBody>(getPutStacksNameFilesUrl(name),
+  return orvalInstance<StackFilesSaveResponseBody>(getPutStacksNameFilesUrl(name),
   {
     ...options,
     method: 'PUT',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(stackFilesSaveRequest)
   }
 );}
@@ -4690,9 +4613,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type PutStacksNameFilesMutationError = ErrorType<ApiError>
     export type PutStacksNameFilesMutationVariables = {name: string;data: NonReadonly<StackFilesSaveRequest>}
 
-    /**
- * @summary PUT /api/stacks/{name}/files
- */
+    /** @summary PUT /api/stacks/{name}/files */
 export const usePutStacksNameFiles = <TError = ErrorType<ApiError>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof putStacksNameFiles>>, TError,PutStacksNameFilesMutationVariables, TContext>, request?: SecondParameter<typeof orvalInstance>}
  , queryClient?: QueryClient): UseMutationResult<
@@ -4851,25 +4772,11 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 export const postStacksNameRename = async (name: string,
     stackRenameRequest: NonReadonly<StackRenameRequest>, options?: Parameters<typeof orvalInstance>[1]): Promise<OKResponseBody> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return orvalInstance<OKResponseBody>(getPostStacksNameRenameUrl(name),
+  return orvalInstance<OKResponseBody>(getPostStacksNameRenameUrl(name),
   {
     ...options,
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(stackRenameRequest)
   }
 );}
@@ -4912,9 +4819,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type PostStacksNameRenameMutationError = ErrorType<ApiError>
     export type PostStacksNameRenameMutationVariables = {name: string;data: NonReadonly<StackRenameRequest>}
 
-    /**
- * @summary POST /api/stacks/{name}/rename
- */
+    /** @summary POST /api/stacks/{name}/rename */
 export const usePostStacksNameRename = <TError = ErrorType<ApiError>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof postStacksNameRename>>, TError,PostStacksNameRenameMutationVariables, TContext>, request?: SecondParameter<typeof orvalInstance>}
  , queryClient?: QueryClient): UseMutationResult<
@@ -5207,25 +5112,11 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 export const postStacksNameValidate = async (name: string,
     stackValidateRequest: NonReadonly<StackValidateRequest>, options?: Parameters<typeof orvalInstance>[1]): Promise<ComposeDiagnostics> => {
 
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return orvalInstance<ComposeDiagnostics>(getPostStacksNameValidateUrl(name),
+  return orvalInstance<ComposeDiagnostics>(getPostStacksNameValidateUrl(name),
   {
     ...options,
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(stackValidateRequest)
   }
 );}
@@ -5268,9 +5159,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type PostStacksNameValidateMutationError = ErrorType<ApiError>
     export type PostStacksNameValidateMutationVariables = {name: string;data: NonReadonly<StackValidateRequest>}
 
-    /**
- * @summary POST /api/stacks/{name}/validate
- */
+    /** @summary POST /api/stacks/{name}/validate */
 export const usePostStacksNameValidate = <TError = ErrorType<ApiError>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof postStacksNameValidate>>, TError,PostStacksNameValidateMutationVariables, TContext>, request?: SecondParameter<typeof orvalInstance>}
  , queryClient?: QueryClient): UseMutationResult<
@@ -5280,6 +5169,249 @@ export const usePostStacksNameValidate = <TError = ErrorType<ApiError>,
         TContext
       > => {
       return useMutation(getPostStacksNameValidateMutationOptions(options), queryClient);
+    }
+    export const getGetUsersUrl = () => {
+
+
+
+
+  return `/api/users`
+}
+
+/**
+ * @summary GET /api/users
+ */
+export const getUsers = async ( options?: Parameters<typeof orvalInstance>[1]): Promise<UserResponse[] | null> => {
+
+  return orvalInstance<UserResponse[] | null>(getGetUsersUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetUsersQueryKey = () => {
+    return [
+    `/api/users`
+    ] as const;
+    }
+
+
+export const getGetUsersQueryOptions = <TData = Awaited<ReturnType<typeof getUsers>>, TError = ErrorType<ApiError>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getUsers>>, TError, TData>>, request?: SecondParameter<typeof orvalInstance>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetUsersQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getUsers>>> = ({ signal }) => getUsers({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getUsers>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetUsersQueryResult = NonNullable<Awaited<ReturnType<typeof getUsers>>>
+export type GetUsersQueryError = ErrorType<ApiError>
+
+
+/** @summary GET /api/users */
+export function useGetUsers<TData = Awaited<ReturnType<typeof getUsers>>, TError = ErrorType<ApiError>>(
+  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getUsers>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getUsers>>,
+          TError,
+          Awaited<ReturnType<typeof getUsers>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof orvalInstance>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary GET /api/users */
+export function useGetUsers<TData = Awaited<ReturnType<typeof getUsers>>, TError = ErrorType<ApiError>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getUsers>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getUsers>>,
+          TError,
+          Awaited<ReturnType<typeof getUsers>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof orvalInstance>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary GET /api/users */
+export function useGetUsers<TData = Awaited<ReturnType<typeof getUsers>>, TError = ErrorType<ApiError>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getUsers>>, TError, TData>>, request?: SecondParameter<typeof orvalInstance>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary GET /api/users */
+export function useGetUsers<TData = Awaited<ReturnType<typeof getUsers>>, TError = ErrorType<ApiError>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getUsers>>, TError, TData>>, request?: SecondParameter<typeof orvalInstance>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetUsersQueryOptions(options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export const getPostUsersUrl = () => {
+
+
+
+
+  return `/api/users`
+}
+
+/**
+ * @summary POST /api/users
+ */
+export const postUsers = async (createUserRequest: NonReadonly<CreateUserRequest>, options?: Parameters<typeof orvalInstance>[1]): Promise<UserResponse> => {
+
+  return orvalInstance<UserResponse>(getPostUsersUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(createUserRequest)
+  }
+);}
+
+
+
+
+
+export const getPostUsersMutationKey = () => ['postUsers'] as const;
+
+export const getPostUsersMutationOptions = <TError = ErrorType<ApiError>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof postUsers>>, TError,PostUsersMutationVariables, TContext>, request?: SecondParameter<typeof orvalInstance>}
+): UseMutationOptions<Awaited<ReturnType<typeof postUsers>>, TError,PostUsersMutationVariables, TContext> => {
+
+const mutationKey = getPostUsersMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof postUsers>>, PostUsersMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  postUsers(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type PostUsersMutationResult = NonNullable<Awaited<ReturnType<typeof postUsers>>>
+    export type PostUsersMutationBody = NonReadonly<CreateUserRequest>
+    export type PostUsersMutationError = ErrorType<ApiError>
+    export type PostUsersMutationVariables = {data: NonReadonly<CreateUserRequest>}
+
+    /** @summary POST /api/users */
+export const usePostUsers = <TError = ErrorType<ApiError>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof postUsers>>, TError,PostUsersMutationVariables, TContext>, request?: SecondParameter<typeof orvalInstance>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof postUsers>>,
+        TError,
+        PostUsersMutationVariables,
+        TContext
+      > => {
+      return useMutation(getPostUsersMutationOptions(options), queryClient);
+    }
+    export const getPatchUsersIdUrl = (id: string,) => {
+
+
+
+
+  return `/api/users/${id}`
+}
+
+/**
+ * @summary PATCH /api/users/{id}
+ */
+export const patchUsersId = async (id: string,
+    updateUserAccessRequest: NonReadonly<UpdateUserAccessRequest>, options?: Parameters<typeof orvalInstance>[1]): Promise<UserResponse> => {
+
+  return orvalInstance<UserResponse>(getPatchUsersIdUrl(id),
+  {
+    ...options,
+    method: 'PATCH',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(updateUserAccessRequest)
+  }
+);}
+
+
+
+
+
+export const getPatchUsersIdMutationKey = () => ['patchUsersId'] as const;
+
+export const getPatchUsersIdMutationOptions = <TError = ErrorType<ApiError>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof patchUsersId>>, TError,PatchUsersIdMutationVariables, TContext>, request?: SecondParameter<typeof orvalInstance>}
+): UseMutationOptions<Awaited<ReturnType<typeof patchUsersId>>, TError,PatchUsersIdMutationVariables, TContext> => {
+
+const mutationKey = getPatchUsersIdMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof patchUsersId>>, PatchUsersIdMutationVariables> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  patchUsersId(id,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type PatchUsersIdMutationResult = NonNullable<Awaited<ReturnType<typeof patchUsersId>>>
+    export type PatchUsersIdMutationBody = NonReadonly<UpdateUserAccessRequest>
+    export type PatchUsersIdMutationError = ErrorType<ApiError>
+    export type PatchUsersIdMutationVariables = {id: string;data: NonReadonly<UpdateUserAccessRequest>}
+
+    /** @summary PATCH /api/users/{id} */
+export const usePatchUsersId = <TError = ErrorType<ApiError>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof patchUsersId>>, TError,PatchUsersIdMutationVariables, TContext>, request?: SecondParameter<typeof orvalInstance>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof patchUsersId>>,
+        TError,
+        PatchUsersIdMutationVariables,
+        TContext
+      > => {
+      return useMutation(getPatchUsersIdMutationOptions(options), queryClient);
     }
     export const getGetVolumesUrl = () => {
 
@@ -5336,6 +5468,7 @@ export type GetVolumesQueryResult = NonNullable<Awaited<ReturnType<typeof getVol
 export type GetVolumesQueryError = ErrorType<ApiError>
 
 
+/** @summary GET /api/volumes */
 export function useGetVolumes<TData = Awaited<ReturnType<typeof getVolumes>>, TError = ErrorType<ApiError>>(
   options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getVolumes>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
@@ -5346,6 +5479,7 @@ export function useGetVolumes<TData = Awaited<ReturnType<typeof getVolumes>>, TE
       >, request?: SecondParameter<typeof orvalInstance>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary GET /api/volumes */
 export function useGetVolumes<TData = Awaited<ReturnType<typeof getVolumes>>, TError = ErrorType<ApiError>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getVolumes>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
@@ -5356,14 +5490,12 @@ export function useGetVolumes<TData = Awaited<ReturnType<typeof getVolumes>>, TE
       >, request?: SecondParameter<typeof orvalInstance>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary GET /api/volumes */
 export function useGetVolumes<TData = Awaited<ReturnType<typeof getVolumes>>, TError = ErrorType<ApiError>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getVolumes>>, TError, TData>>, request?: SecondParameter<typeof orvalInstance>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/**
- * @summary GET /api/volumes
- */
-
+/** @summary GET /api/volumes */
 export function useGetVolumes<TData = Awaited<ReturnType<typeof getVolumes>>, TError = ErrorType<ApiError>>(
   options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getVolumes>>, TError, TData>>, request?: SecondParameter<typeof orvalInstance>}
  , queryClient?: QueryClient
@@ -5441,9 +5573,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type PostVolumesPruneMutationError = ErrorType<ApiError>
 
 
-    /**
- * @summary POST /api/volumes/prune
- */
+    /** @summary POST /api/volumes/prune */
 export const usePostVolumesPrune = <TError = ErrorType<ApiError>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof postVolumesPrune>>, TError,void, TContext>, request?: SecondParameter<typeof orvalInstance>}
  , queryClient?: QueryClient): UseMutationResult<
@@ -5514,9 +5644,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type DeleteVolumesNameMutationError = ErrorType<ApiError>
     export type DeleteVolumesNameMutationVariables = {name: string}
 
-    /**
- * @summary DELETE /api/volumes/{name}
- */
+    /** @summary DELETE /api/volumes/{name} */
 export const useDeleteVolumesName = <TError = ErrorType<ApiError>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteVolumesName>>, TError,DeleteVolumesNameMutationVariables, TContext>, request?: SecondParameter<typeof orvalInstance>}
  , queryClient?: QueryClient): UseMutationResult<

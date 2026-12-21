@@ -62,6 +62,7 @@ import {
   usePostStacks,
 } from "#/lib/api/generated"
 import { streamStackAction } from "#/lib/api/sse"
+import { useSession } from "#/lib/app-context/session"
 
 const tabSchema = v.object({
   tab: v.optional(v.picklist(["services", "files", "logs", "terminal"]), "files"),
@@ -95,6 +96,7 @@ function StackPage() {
 function StackNotFound({ name }: { name: string }) {
   const router = useRouter()
   const queryClient = useQueryClient()
+  const { isAdmin } = useSession()
 
   const createMutation = usePostStacks({
     mutation: {
@@ -111,17 +113,21 @@ function StackNotFound({ name }: { name: string }) {
   return (
     <div className="flex flex-col items-center justify-center gap-4 py-24 text-center">
       <h2 className="text-xl font-semibold">Stack "{name}" doesn't exist</h2>
-      <p className="text-muted-foreground">Want to create it?</p>
-      <Button
-        onClick={() =>
-          createMutation.mutate({
-            data: { name },
-          })
-        }
-        disabled={createMutation.isPending}
-      >
-        {createMutation.isPending ? "Creating..." : `Create "${name}"`}
-      </Button>
+      {isAdmin && (
+        <>
+          <p className="text-muted-foreground">Want to create it?</p>
+          <Button
+            onClick={() =>
+              createMutation.mutate({
+                data: { name },
+              })
+            }
+            disabled={createMutation.isPending}
+          >
+            {createMutation.isPending ? "Creating..." : `Create "${name}"`}
+          </Button>
+        </>
+      )}
     </div>
   )
 }
@@ -130,6 +136,7 @@ function StackDetails({ name }: { name: string }) {
   const { tab } = Route.useSearch()
   const queryClient = useQueryClient()
   const navigate = Route.useNavigate()
+  const { isAdmin } = useSession()
 
   const statusQuery = useGetStacksName(name, {
     query: { refetchInterval: 1000, select: (data) => data.status },
@@ -181,20 +188,22 @@ function StackDetails({ name }: { name: string }) {
       <header className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="flex items-center gap-2 text-2xl font-bold">
           <span>{name}</span>
-          <RenameStackDialog
-            stackName={name}
-            trigger={
-              <Button
-                variant="ghost"
-                size="icon"
-                className="size-7 text-muted-foreground"
-                aria-label="Rename stack"
-                title="Rename stack"
-              >
-                <PencilSimpleIcon className="size-4" />
-              </Button>
-            }
-          />
+          {isAdmin && (
+            <RenameStackDialog
+              stackName={name}
+              trigger={
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="size-7 text-muted-foreground"
+                  aria-label="Rename stack"
+                  title="Rename stack"
+                >
+                  <PencilSimpleIcon className="size-4" />
+                </Button>
+              }
+            />
+          )}
           {statusQuery.data && <StatusBadge status={statusQuery.data} />}
           {updateAvailable && <Badge variant="warning">Update available</Badge>}
           <StackServiceLinks stackName={name} />
@@ -218,130 +227,134 @@ function StackDetails({ name }: { name: string }) {
             </Tooltip>
           )}
 
-          <StackActionDialog
-            title={isRunning ? `Deploying ${name}` : `Starting ${name}`}
-            action={streamStackAction(name, "up")}
-            onDone={invalidateStatus}
-          >
-            <Button
-              variant={updateAvailable ? "outline" : "default"}
-              className={driftOutdated ? "pulse-button" : undefined}
-            >
-              <PlayIcon data-icon="inline-start" />
-              {isRunning ? "Deploy" : "Start"}
-            </Button>
-          </StackActionDialog>
-
-          {isRunning && (
-            <StackActionDialog
-              title={`Stopping ${name}`}
-              action={streamStackAction(name, "stop")}
-              onDone={invalidateStatus}
-            >
-              <Button variant="outline">
-                <PauseIcon data-icon="inline-start" />
-                Stop
-              </Button>
-            </StackActionDialog>
-          )}
-
-          {updateAvailable && (
-            <StackActionDialog
-              title={`Updating ${name}`}
-              action={streamStackAction(name, "update")}
-              onDone={invalidateStatus}
-            >
-              <Button>
-                <ArrowCircleUpIcon data-icon="inline-start" />
-                Update
-              </Button>
-            </StackActionDialog>
-          )}
-
-          <DropdownMenu>
-            <DropdownMenuTrigger
-              render={
+          {isAdmin && (
+            <>
+              <StackActionDialog
+                title={isRunning ? `Deploying ${name}` : `Starting ${name}`}
+                action={streamStackAction(name, "up")}
+                onDone={invalidateStatus}
+              >
                 <Button
-                  variant="outline"
-                  size="icon"
-                  aria-label="More actions"
-                  title="More actions"
+                  variant={updateAvailable ? "outline" : "default"}
+                  className={driftOutdated ? "pulse-button" : undefined}
                 >
-                  <DotsThreeIcon className="size-4" />
+                  <PlayIcon data-icon="inline-start" />
+                  {isRunning ? "Deploy" : "Start"}
                 </Button>
-              }
-            />
-            <DropdownMenuContent align="end" className="min-w-44">
-              <DropdownMenuItem onClick={() => setPendingAction("pull")}>
-                <DownloadIcon />
-                Pull
-              </DropdownMenuItem>
-              <DropdownMenuItem onClick={() => setPendingAction("restart")}>
-                <ArrowsClockwiseIcon />
-                Restart
-              </DropdownMenuItem>
-              <DropdownMenuItem onClick={() => setPendingAction("down")}>
-                <SquareIcon />
-                Down
-              </DropdownMenuItem>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem onClick={() => setExportOpen(true)}>
-                <DownloadSimpleIcon />
-                Export
-              </DropdownMenuItem>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem variant="destructive" onClick={() => setDestroyOpen(true)}>
-                <TrashIcon />
-                Destroy
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
+              </StackActionDialog>
 
-          {(["pull", "restart", "down"] as const).map((action) => (
-            <StackActionDialog
-              key={action}
-              title={
-                action === "pull"
-                  ? `Pulling ${name}`
-                  : action === "restart"
-                    ? `Restarting ${name}`
-                    : `Taking down ${name}`
-              }
-              action={streamStackAction(name, action)}
-              onDone={invalidateStatus}
-              open={pendingAction === action}
-              onOpenChange={(open) => {
-                if (!open) setPendingAction(null)
-              }}
-            />
-          ))}
-
-          <AlertDialog open={destroyOpen} onOpenChange={setDestroyOpen}>
-            <AlertDialogContent>
-              <AlertDialogHeader>
-                <AlertDialogTitle>Destroy "{name}"?</AlertDialogTitle>
-                <AlertDialogDescription>
-                  This will run <code>docker compose down</code> and permanently delete all stack
-                  files. This cannot be undone.
-                </AlertDialogDescription>
-              </AlertDialogHeader>
-              <AlertDialogFooter>
-                <AlertDialogCancel>Cancel</AlertDialogCancel>
-                <AlertDialogCancel
-                  variant="destructive"
-                  onClick={() =>
-                    destroyMutation.mutate({
-                      name,
-                    })
-                  }
+              {isRunning && (
+                <StackActionDialog
+                  title={`Stopping ${name}`}
+                  action={streamStackAction(name, "stop")}
+                  onDone={invalidateStatus}
                 >
-                  Destroy
-                </AlertDialogCancel>
-              </AlertDialogFooter>
-            </AlertDialogContent>
-          </AlertDialog>
+                  <Button variant="outline">
+                    <PauseIcon data-icon="inline-start" />
+                    Stop
+                  </Button>
+                </StackActionDialog>
+              )}
 
-          <ExportStackDialog stackName={name} open={exportOpen} onOpenChange={setExportOpen} />
+              {updateAvailable && (
+                <StackActionDialog
+                  title={`Updating ${name}`}
+                  action={streamStackAction(name, "update")}
+                  onDone={invalidateStatus}
+                >
+                  <Button>
+                    <ArrowCircleUpIcon data-icon="inline-start" />
+                    Update
+                  </Button>
+                </StackActionDialog>
+              )}
+
+              <DropdownMenu>
+                <DropdownMenuTrigger
+                  render={
+                    <Button
+                      variant="outline"
+                      size="icon"
+                      aria-label="More actions"
+                      title="More actions"
+                    >
+                      <DotsThreeIcon className="size-4" />
+                    </Button>
+                  }
+                />
+                <DropdownMenuContent align="end" className="min-w-44">
+                  <DropdownMenuItem onClick={() => setPendingAction("pull")}>
+                    <DownloadIcon />
+                    Pull
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onClick={() => setPendingAction("restart")}>
+                    <ArrowsClockwiseIcon />
+                    Restart
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onClick={() => setPendingAction("down")}>
+                    <SquareIcon />
+                    Down
+                  </DropdownMenuItem>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem onClick={() => setExportOpen(true)}>
+                    <DownloadSimpleIcon />
+                    Export
+                  </DropdownMenuItem>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem variant="destructive" onClick={() => setDestroyOpen(true)}>
+                    <TrashIcon />
+                    Destroy
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+
+              {(["pull", "restart", "down"] as const).map((action) => (
+                <StackActionDialog
+                  key={action}
+                  title={
+                    action === "pull"
+                      ? `Pulling ${name}`
+                      : action === "restart"
+                        ? `Restarting ${name}`
+                        : `Taking down ${name}`
+                  }
+                  action={streamStackAction(name, action)}
+                  onDone={invalidateStatus}
+                  open={pendingAction === action}
+                  onOpenChange={(open) => {
+                    if (!open) setPendingAction(null)
+                  }}
+                />
+              ))}
+
+              <AlertDialog open={destroyOpen} onOpenChange={setDestroyOpen}>
+                <AlertDialogContent>
+                  <AlertDialogHeader>
+                    <AlertDialogTitle>Destroy "{name}"?</AlertDialogTitle>
+                    <AlertDialogDescription>
+                      This will run <code>docker compose down</code> and permanently delete all
+                      stack files. This cannot be undone.
+                    </AlertDialogDescription>
+                  </AlertDialogHeader>
+                  <AlertDialogFooter>
+                    <AlertDialogCancel>Cancel</AlertDialogCancel>
+                    <AlertDialogCancel
+                      variant="destructive"
+                      onClick={() =>
+                        destroyMutation.mutate({
+                          name,
+                        })
+                      }
+                    >
+                      Destroy
+                    </AlertDialogCancel>
+                  </AlertDialogFooter>
+                </AlertDialogContent>
+              </AlertDialog>
+
+              <ExportStackDialog stackName={name} open={exportOpen} onOpenChange={setExportOpen} />
+            </>
+          )}
         </div>
       </header>
 
@@ -354,7 +367,7 @@ function StackDetails({ name }: { name: string }) {
           <TabsTrigger value="files">Files</TabsTrigger>
           <TabsTrigger value="services">Services</TabsTrigger>
           <TabsTrigger value="logs">Logs</TabsTrigger>
-          <TabsTrigger value="terminal">Terminal</TabsTrigger>
+          {isAdmin && <TabsTrigger value="terminal">Terminal</TabsTrigger>}
         </TabsList>
 
         <TabsContent value="files">
@@ -370,13 +383,15 @@ function StackDetails({ name }: { name: string }) {
         <TabsContent value="logs">
           {tab === "logs" && <ContainerLogs stackName={name} />}
         </TabsContent>
-        <TabsContent value="terminal" className="flex h-200 flex-col">
-          {tab === "terminal" && (
-            <ClientOnly>
-              <StackTerminal stackName={name} />
-            </ClientOnly>
-          )}
-        </TabsContent>
+        {isAdmin && (
+          <TabsContent value="terminal" className="flex h-200 flex-col">
+            {tab === "terminal" && (
+              <ClientOnly>
+                <StackTerminal stackName={name} />
+              </ClientOnly>
+            )}
+          </TabsContent>
+        )}
       </Tabs>
     </>
   )

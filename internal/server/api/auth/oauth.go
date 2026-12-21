@@ -157,12 +157,18 @@ func (d *Deps) handleOAuthCallback(w http.ResponseWriter, r *http.Request) {
 		web.WriteError(w, http.StatusInternalServerError, "failed to link account")
 		return
 	}
+	if user.Disabled {
+		d.RecordAudit(ctx, nil, "auth.sign-in", user.Email, "failure", "account disabled")
+		web.WriteError(w, http.StatusForbidden, "account is disabled")
+		return
+	}
 	signed, _, err := d.Store.CreateSession(ctx, user.ID, clientIP(r), r.UserAgent())
 	if err != nil {
 		web.LogError(r, err)
 		web.WriteError(w, http.StatusInternalServerError, "failed to create session")
 		return
 	}
+	d.RecordAudit(ctx, user, "auth.sign-in", user.Email, "success", "oauth")
 	http.SetCookie(w, &http.Cookie{
 		Name:     coreauth.CookieName,
 		Value:    signed,

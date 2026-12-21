@@ -5,9 +5,11 @@ import { toast } from "sonner"
 import { Button } from "#/components/ui/button"
 import { getGetImagesQueryKey, useDeleteImagesId } from "#/lib/api/generated/default/default"
 import type { ImageInfo } from "#/lib/api/generated/model"
+import { useSession } from "#/lib/app-context/session"
 
 export function ImageActions({ image }: { image: ImageInfo }) {
   const queryClient = useQueryClient()
+  const { isAdmin } = useSession()
   const label = image.tags?.[0] ?? image.id
 
   const removeM = useDeleteImagesId({
@@ -19,6 +21,8 @@ export function ImageActions({ image }: { image: ImageInfo }) {
       onError: (e) => toast.error(e.message),
     },
   })
+
+  if (!isAdmin) return null
 
   return (
     <Button

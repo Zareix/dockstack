@@ -34,8 +34,10 @@ func (d *Deps) handleContainersPrune(ctx context.Context, _ *struct{}) (*web.Dat
 	res, err := d.Docker.ContainerPrune(ctx)
 	if err != nil {
 		web.LogError(web.RequestFrom(ctx), err)
+		d.Audit(ctx, "container.prune", "", err)
 		return nil, huma.Error500InternalServerError("failed to prune containers")
 	}
+	d.Audit(ctx, "container.prune", "", nil)
 	return &web.DataOutput[dockerapi.PruneResult]{Body: res}, nil
 }
 
@@ -61,8 +63,10 @@ func (d *Deps) containerAction(action string) func(ctx context.Context, in *idIn
 		}
 		if err != nil {
 			web.LogError(web.RequestFrom(ctx), err)
+			d.Audit(ctx, "container."+action, in.ID, err)
 			return nil, huma.Error500InternalServerError("container action failed")
 		}
+		d.Audit(ctx, "container."+action, in.ID, nil)
 		return web.OK(), nil
 	}
 }
@@ -73,17 +77,19 @@ func (d *Deps) handleContainerRemove(ctx context.Context, in *idInput) (*web.OKR
 	}
 	if err := d.Docker.ContainerRemove(ctx, in.ID); err != nil {
 		web.LogError(web.RequestFrom(ctx), err)
+		d.Audit(ctx, "container.remove", in.ID, err)
 		return nil, huma.Error500InternalServerError("failed to remove container")
 	}
+	d.Audit(ctx, "container.remove", in.ID, nil)
 	return web.OK(), nil
 }
 
 func (d *Deps) registerContainers(api huma.API) {
 	huma.Get(api, "/api/containers", d.handleContainersList, d.AuthMW)
 	huma.Get(api, "/api/containers/stats", d.handleContainersStats, d.AuthMW)
-	huma.Post(api, "/api/containers/prune", d.handleContainersPrune, d.AuthMW)
-	huma.Post(api, "/api/containers/{id}/start", d.containerAction("start"), d.AuthMW)
-	huma.Post(api, "/api/containers/{id}/stop", d.containerAction("stop"), d.AuthMW)
-	huma.Post(api, "/api/containers/{id}/restart", d.containerAction("restart"), d.AuthMW)
-	huma.Delete(api, "/api/containers/{id}", d.handleContainerRemove, d.AuthMW)
+	huma.Post(api, "/api/containers/prune", d.handleContainersPrune, d.AdminMW)
+	huma.Post(api, "/api/containers/{id}/start", d.containerAction("start"), d.AdminMW)
+	huma.Post(api, "/api/containers/{id}/stop", d.containerAction("stop"), d.AdminMW)
+	huma.Post(api, "/api/containers/{id}/restart", d.containerAction("restart"), d.AdminMW)
+	huma.Delete(api, "/api/containers/{id}", d.handleContainerRemove, d.AdminMW)
 }

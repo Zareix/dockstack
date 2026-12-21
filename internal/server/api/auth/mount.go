@@ -9,5 +9,7 @@ func (d *Deps) RegisterAuthRoutes(api huma.API, router chi.Router) {
 	d.registerAuth(api)
 	d.registerAPIKeys(api)
 	d.registerPasskeys(api)
+	d.registerUsers(api)
+	d.registerAudit(api)
 	d.registerOAuth(router)
 }

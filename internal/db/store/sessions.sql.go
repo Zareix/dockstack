@@ -74,6 +74,15 @@ func (q *Queries) DeleteSessionByTokenHash(ctx context.Context, tokenHash string
 	return err
 }
 
+const deleteSessionsByUser = `-- name: DeleteSessionsByUser :exec
+DELETE FROM sessions WHERE user_id = ?
+`
+
+func (q *Queries) DeleteSessionsByUser(ctx context.Context, userID string) error {
+	_, err := q.db.ExecContext(ctx, deleteSessionsByUser, userID)
+	return err
+}
+
 const getSessionWithUserByTokenHash = `-- name: GetSessionWithUserByTokenHash :one
 SELECT
     s.id AS session_id,
@@ -90,6 +99,7 @@ SELECT
     u.username AS user_username,
     u.avatar AS user_avatar,
     u.role AS user_role,
+    u.disabled_at AS user_disabled_at,
     u.created_at AS user_created_at,
     u.updated_at AS user_updated_at
 FROM sessions s
@@ -112,6 +122,7 @@ type GetSessionWithUserByTokenHashRow struct {
 	UserUsername      *string
 	UserAvatar        string
 	UserRole          string
+	UserDisabledAt    *int64
 	UserCreatedAt     int64
 	UserUpdatedAt     int64
 }
@@ -134,6 +145,7 @@ func (q *Queries) GetSessionWithUserByTokenHash(ctx context.Context, tokenHash s
 		&i.UserUsername,
 		&i.UserAvatar,
 		&i.UserRole,
+		&i.UserDisabledAt,
 		&i.UserCreatedAt,
 		&i.UserUpdatedAt,
 	)

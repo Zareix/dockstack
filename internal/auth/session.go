@@ -22,6 +22,11 @@ import (
 
 const CookieName = "dockstack_session"
 
+const (
+	RoleAdmin  = "admin"
+	RoleViewer = "viewer"
+)
+
 var ErrInvalidSession = errors.New("invalid session")
 
 const SessionTTL = 7 * 24 * time.Hour
@@ -34,8 +39,16 @@ type User struct {
 	Username      string
 	Avatar        string
 	Role          string
+	Disabled      bool
+	DisabledAt    *int64
 	CreatedAt     int64
 	UpdatedAt     int64
+}
+
+func (u *User) IsAdmin() bool { return u.Role == RoleAdmin }
+
+func ValidRole(role string) bool {
+	return role == RoleAdmin || role == RoleViewer
 }
 
 type Session struct {
@@ -49,6 +62,7 @@ type Session struct {
 }
 
 type Store struct {
+	db         *sql.DB
 	q          *store.Queries
 	secret     []byte
 	secure     bool
@@ -77,6 +91,7 @@ func NewStore(cfg *config.Config, db *sql.DB) (*Store, error) {
 		return nil, err
 	}
 	return &Store{
+		db:         db,
 		q:          store.New(db),
 		secret:     []byte(cfg.AuthSecret),
 		secure:     secure,
@@ -103,6 +118,8 @@ func userFromRow(u store.User) *User {
 		EmailVerified: u.EmailVerified,
 		Avatar:        u.Avatar,
 		Role:          u.Role,
+		Disabled:      u.DisabledAt != nil,
+		DisabledAt:    u.DisabledAt,
 		CreatedAt:     u.CreatedAt,
 		UpdatedAt:     u.UpdatedAt,
 	}
@@ -199,13 +216,15 @@ func (s *Store) sessionUser(ctx context.Context, token string) (*Session, *User,
 		EmailVerified: row.UserEmailVerified,
 		Avatar:        row.UserAvatar,
 		Role:          row.UserRole,
+		Disabled:      row.UserDisabledAt != nil,
+		DisabledAt:    row.UserDisabledAt,
 		CreatedAt:     row.UserCreatedAt,
 		UpdatedAt:     row.UserUpdatedAt,
 	}
 	if row.UserUsername != nil {
 		user.Username = *row.UserUsername
 	}
-	if time.Now().UnixMilli() > sess.ExpiresAt {
+	if user.Disabled || time.Now().UnixMilli() > sess.ExpiresAt {
 		return nil, nil, ErrInvalidSession
 	}
 	return sess, user, nil
@@ -241,6 +260,10 @@ func (s *Store) RevokeOtherSessions(ctx context.Context, userID, keepID string) 
 
 func (s *Store) DeleteSessionByToken(ctx context.Context, token string) error {
 	return s.q.DeleteSessionByTokenHash(ctx, HashToken(token))
+}
+
+func (s *Store) RevokeAllSessions(ctx context.Context, userID string) error {
+	return s.q.DeleteSessionsByUser(ctx, userID)
 }
 
 func (s *Store) GetUserByID(ctx context.Context, id string) (*User, error) {
