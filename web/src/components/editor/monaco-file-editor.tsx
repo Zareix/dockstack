@@ -138,54 +138,57 @@ export default function MonacoFileEditor({
   }
 
   return (
-    <div className="relative flex h-full flex-col">
-      <div className="min-h-0 flex-1">
-        <Editor
-          value={value}
-          path={filename}
-          language={detectLanguage(filename)}
-          theme="vs-dark"
-          loading={<Spinner />}
-          onMount={(editor) => {
-            editorRef.current = editor
-          }}
-          beforeMount={(m) => {
-            if (window.IS_MONACO_YAML_CONFIGURED) return
-            configureMonacoYaml(m, {
-              enableSchemaRequest: true,
-              hover: true,
-              completion: true,
-              validate: true,
-              format: { enable: true },
-              schemas: [
-                {
-                  uri: COMPOSE_SCHEMA_URL,
-                  fileMatch: [
-                    "**/compose.yaml",
-                    "**/compose.yml",
-                    "**/compose.*.yaml",
-                    "**/compose.*.yml",
-                    "**/docker-compose.yml",
-                    "**/docker-compose.yaml",
-                    "**/docker-compose.*.yml",
-                    "**/docker-compose.*.yaml",
-                  ],
-                },
-              ],
-            })
-            window.IS_MONACO_YAML_CONFIGURED = true
-          }}
-          options={{
-            readOnly,
-            minimap: { enabled: false },
-            fontSize: 13,
-            fontFamily: "var(--font-mono)",
-            scrollBeyondLastLine: false,
-            wordWrap: "off",
-            tabSize: 2,
-          }}
-          onChange={(v) => onChange?.(v ?? "")}
-        />
+    <div className="relative flex h-full w-full flex-col overflow-hidden">
+      <div className="relative min-h-0 flex-1">
+        <div className="absolute inset-0">
+          <Editor
+            value={value}
+            path={filename}
+            language={detectLanguage(filename)}
+            theme="vs-dark"
+            loading={<Spinner />}
+            onMount={(editor) => {
+              editorRef.current = editor
+            }}
+            beforeMount={(m) => {
+              if (window.IS_MONACO_YAML_CONFIGURED) return
+              configureMonacoYaml(m, {
+                enableSchemaRequest: true,
+                hover: true,
+                completion: true,
+                validate: true,
+                format: { enable: true },
+                schemas: [
+                  {
+                    uri: COMPOSE_SCHEMA_URL,
+                    fileMatch: [
+                      "**/compose.yaml",
+                      "**/compose.yml",
+                      "**/compose.*.yaml",
+                      "**/compose.*.yml",
+                      "**/docker-compose.yml",
+                      "**/docker-compose.yaml",
+                      "**/docker-compose.*.yml",
+                      "**/docker-compose.*.yaml",
+                    ],
+                  },
+                ],
+              })
+              window.IS_MONACO_YAML_CONFIGURED = true
+            }}
+            options={{
+              automaticLayout: true,
+              readOnly,
+              minimap: { enabled: false },
+              fontSize: 13,
+              fontFamily: "var(--font-mono)",
+              scrollBeyondLastLine: false,
+              wordWrap: "off",
+              tabSize: 2,
+            }}
+            onChange={(v) => onChange?.(v ?? "")}
+          />
+        </div>
       </div>
       <div className="absolute top-2 right-2 flex items-center gap-2 md:hidden">
         <Button size="icon-sm" variant="outline" onClick={handleCopy}>

@@ -249,7 +249,7 @@ function TreeNodeItem({
               <SidebarMenuSubButton
                 render={<button type="button" />}
                 size="sm"
-                className="w-full cursor-pointer font-mono text-muted-foreground hover:text-sidebar-accent-foreground [&>svg]:size-3.5 [&>svg]:text-muted-foreground"
+                className="w-full cursor-pointer text-left font-mono text-muted-foreground hover:text-sidebar-accent-foreground [&>svg]:size-3.5 [&>svg]:text-muted-foreground"
                 title={node.path}
               >
                 <CaretRightIcon
@@ -292,7 +292,7 @@ function TreeNodeItem({
         isActive={active}
         onClick={() => onSelect(node.path)}
         className={cn(
-          "w-full cursor-pointer font-mono data-active:font-medium [&>svg]:size-3.5",
+          "w-full cursor-pointer text-left font-mono data-active:font-medium [&>svg]:size-3.5",
           node.entry.binary && "text-muted-foreground [&>svg]:opacity-60",
         )}
         title={node.path}
