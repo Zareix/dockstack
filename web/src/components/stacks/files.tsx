@@ -2,6 +2,7 @@ import {
   FileIcon,
   InfoIcon,
   PlusIcon,
+  SidebarSimpleIcon,
   SquareSplitVerticalIcon,
   TabsIcon,
   WarningIcon,
@@ -42,6 +43,7 @@ const Editor = lazy(() => import("#/components/editor/monaco-file-editor"))
 type ViewMode = "tabs" | "split"
 
 const VIEW_MODE_KEY = "dockstack:stack-files-view"
+const FILE_TREE_KEY = "dockstack:stack-files-tree"
 
 function readViewMode(): ViewMode {
   if (typeof window === "undefined") return "tabs"
@@ -63,6 +65,28 @@ function useViewMode() {
     }
   }
   return [mode, update] as const
+}
+
+function readFileTreeOpen(): boolean {
+  if (typeof window === "undefined") return true
+  try {
+    return window.localStorage.getItem(FILE_TREE_KEY) !== "hidden"
+  } catch {
+    return true
+  }
+}
+
+function useFileTreeOpen() {
+  const [open, setOpen] = useState<boolean>(readFileTreeOpen)
+  const update = (next: boolean) => {
+    setOpen(next)
+    try {
+      window.localStorage.setItem(FILE_TREE_KEY, next ? "open" : "hidden")
+    } catch {
+      // localStorage can be unavailable in private or restricted contexts.
+    }
+  }
+  return [open, update] as const
 }
 
 function formatFileSize(bytes: number) {
@@ -108,6 +132,29 @@ function BinaryFilePlaceholder({ entry }: { entry: StackFileEntry }) {
   )
 }
 
+function FileTreeToggle({ open, onChange }: { open: boolean; onChange: (open: boolean) => void }) {
+  const label = open ? "Hide file tree" : "Show file tree"
+
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <Button
+            variant="outline"
+            size="icon-sm"
+            onClick={() => onChange(!open)}
+            aria-label={label}
+            aria-pressed={open}
+          >
+            <SidebarSimpleIcon weight={open ? "fill" : "regular"} />
+          </Button>
+        }
+      />
+      <TooltipContent>{label}</TooltipContent>
+    </Tooltip>
+  )
+}
+
 function ViewModeToggle({
   mode,
   onChange,
@@ -139,6 +186,8 @@ function ViewModeToggle({
 
 function FilesToolbar({
   leading,
+  fileTreeOpen,
+  onFileTreeOpenChange,
   viewMode,
   onViewModeChange,
   showCreate,
@@ -150,6 +199,8 @@ function FilesToolbar({
   readOnly = false,
 }: {
   leading?: ReactNode
+  fileTreeOpen: boolean
+  onFileTreeOpenChange: (open: boolean) => void
   viewMode: ViewMode
   onViewModeChange: (mode: ViewMode) => void
   showCreate: boolean
@@ -170,6 +221,7 @@ function FilesToolbar({
         </Button>
       )}
       <div className="ml-auto flex items-center gap-2">
+        <FileTreeToggle open={fileTreeOpen} onChange={onFileTreeOpenChange} />
         <ViewModeToggle mode={viewMode} onChange={onViewModeChange} />
         {!readOnly && (
           <Button size="sm" onClick={onSave} disabled={savePending || !dirty}>
@@ -385,6 +437,7 @@ export function StackFiles({ stackName }: { stackName: string }) {
   const [extraBase, setExtraBase] = useState<Record<string, string>>({})
   const [saving, setSaving] = useState(false)
   const [viewMode, setViewMode] = useViewMode()
+  const [fileTreeOpen, setFileTreeOpen] = useFileTreeOpen()
   const composeDirty = useRef(false)
   const envDirty = useRef(false)
   const validationSeq = useRef(0)
@@ -641,17 +694,19 @@ export function StackFiles({ stackName }: { stackName: string }) {
       {filesQuery.error && <p className="text-sm text-destructive">{filesQuery.error.message}</p>}
       {filesQuery.data && tab && (
         <div className="flex flex-col gap-4 md:flex-row md:items-start">
-          <StackFileTree
-            stackName={stackName}
-            files={treeFiles}
-            composeFile={filesQuery.data.composeFile}
-            selectedPath={tab}
-            dirtyPaths={dirtyPaths}
-            onSelect={setActiveTab}
-            onCreated={handleFileCreated}
-            readOnly={readOnly}
-            isLoading={treeQuery.isLoading}
-          />
+          {fileTreeOpen && (
+            <StackFileTree
+              stackName={stackName}
+              files={treeFiles}
+              composeFile={filesQuery.data.composeFile}
+              selectedPath={tab}
+              dirtyPaths={dirtyPaths}
+              onSelect={setActiveTab}
+              onCreated={handleFileCreated}
+              readOnly={readOnly}
+              isLoading={treeQuery.isLoading}
+            />
+          )}
           <div className="min-w-0 flex-1">
             {viewMode === "tabs" ? (
               <Tabs
@@ -680,6 +735,8 @@ export function StackFiles({ stackName }: { stackName: string }) {
                       )}
                     </TabsList>
                   }
+                  fileTreeOpen={fileTreeOpen}
+                  onFileTreeOpenChange={setFileTreeOpen}
                   viewMode={viewMode}
                   onViewModeChange={setViewMode}
                   showCreate={envContent === undefined}
@@ -707,6 +764,8 @@ export function StackFiles({ stackName }: { stackName: string }) {
             ) : (
               <div className="flex flex-col">
                 <FilesToolbar
+                  fileTreeOpen={fileTreeOpen}
+                  onFileTreeOpenChange={setFileTreeOpen}
                   viewMode={viewMode}
                   onViewModeChange={setViewMode}
                   showCreate={false}
