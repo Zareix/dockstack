@@ -21,7 +21,7 @@ func TestOpenAPISpecIncludesAllRoutes(t *testing.T) {
 	want := []string{
 		"/api/health", "/api/settings", "/api/auth/providers",
 		"/api/auth/sign-in/email", "/api/auth/session", "/api/auth/api-keys",
-		"/api/stacks", "/api/stacks/{name}", "/api/stacks/{name}/up", "/api/stacks/{name}/update",
+		"/api/stacks", "/api/stacks/{name}", "/api/stacks/{name}/files", "/api/stacks/{name}/files/tree", "/api/stacks/{name}/files/content", "/api/stacks/{name}/up", "/api/stacks/{name}/update",
 		"/api/stacks/{name}/redeploy", "/api/stacks/updates", "/api/stacks/drift", "/api/stacks/redeploy", "/api/containers", "/api/images", "/api/volumes", "/api/networks", "/api/networks/prune", "/api/networks/{name}", "/api/activity",
 	}
 	for _, p := range want {

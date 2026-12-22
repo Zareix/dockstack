@@ -43,6 +43,7 @@ import type {
   GetSessionResponseBody,
   GetStacksDrift200,
   GetStacksNameExportParams,
+  GetStacksNameFilesContentParams,
   GetStacksUpdates200,
   ImageInfo,
   NetworkInfo,
@@ -62,6 +63,10 @@ import type {
   SignInUsernameRequest,
   Stack,
   StackCreateRequest,
+  StackFileContentResponseBody,
+  StackFileEntry,
+  StackFileWriteRequest,
+  StackFileWriteResponseBody,
   StackFilesResponseBody,
   StackFilesSaveRequest,
   StackFilesSaveResponseBody,
@@ -4733,7 +4738,366 @@ export const usePutStacksNameFiles = <TError = ErrorType<ApiError>,
       > => {
       return useMutation(getPutStacksNameFilesMutationOptions(options), queryClient);
     }
-    export const getPostStackActionPullUrl = (name: string,) => {
+    export const getGetStacksNameFilesContentUrl = (name: string,
+    params: GetStacksNameFilesContentParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/stacks/${name}/files/content?${stringifiedParams}` : `/api/stacks/${name}/files/content`
+}
+
+/**
+ * @summary GET /api/stacks/{name}/files/content
+ */
+export const getStacksNameFilesContent = async (name: string,
+    params: GetStacksNameFilesContentParams, options?: Parameters<typeof orvalInstance>[1]): Promise<StackFileContentResponseBody> => {
+
+  return orvalInstance<StackFileContentResponseBody>(getGetStacksNameFilesContentUrl(name,params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetStacksNameFilesContentQueryKey = (name: string,
+    params?: GetStacksNameFilesContentParams,) => {
+    return [
+    `/api/stacks/${name}/files/content`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getGetStacksNameFilesContentQueryOptions = <TData = Awaited<ReturnType<typeof getStacksNameFilesContent>>, TError = ErrorType<ApiError>>(name: string,
+    params: GetStacksNameFilesContentParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getStacksNameFilesContent>>, TError, TData>>, request?: SecondParameter<typeof orvalInstance>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetStacksNameFilesContentQueryKey(name,params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getStacksNameFilesContent>>> = ({ signal }) => getStacksNameFilesContent(name,params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: name !== null && name !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getStacksNameFilesContent>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetStacksNameFilesContentQueryResult = NonNullable<Awaited<ReturnType<typeof getStacksNameFilesContent>>>
+export type GetStacksNameFilesContentQueryError = ErrorType<ApiError>
+
+
+/** @summary GET /api/stacks/{name}/files/content */
+export function useGetStacksNameFilesContent<TData = Awaited<ReturnType<typeof getStacksNameFilesContent>>, TError = ErrorType<ApiError>>(
+ name: string,
+    params: GetStacksNameFilesContentParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getStacksNameFilesContent>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getStacksNameFilesContent>>,
+          TError,
+          Awaited<ReturnType<typeof getStacksNameFilesContent>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof orvalInstance>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary GET /api/stacks/{name}/files/content */
+export function useGetStacksNameFilesContent<TData = Awaited<ReturnType<typeof getStacksNameFilesContent>>, TError = ErrorType<ApiError>>(
+ name: string,
+    params: GetStacksNameFilesContentParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getStacksNameFilesContent>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getStacksNameFilesContent>>,
+          TError,
+          Awaited<ReturnType<typeof getStacksNameFilesContent>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof orvalInstance>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary GET /api/stacks/{name}/files/content */
+export function useGetStacksNameFilesContent<TData = Awaited<ReturnType<typeof getStacksNameFilesContent>>, TError = ErrorType<ApiError>>(
+ name: string,
+    params: GetStacksNameFilesContentParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getStacksNameFilesContent>>, TError, TData>>, request?: SecondParameter<typeof orvalInstance>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary GET /api/stacks/{name}/files/content */
+export function useGetStacksNameFilesContent<TData = Awaited<ReturnType<typeof getStacksNameFilesContent>>, TError = ErrorType<ApiError>>(
+ name: string,
+    params: GetStacksNameFilesContentParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getStacksNameFilesContent>>, TError, TData>>, request?: SecondParameter<typeof orvalInstance>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetStacksNameFilesContentQueryOptions(name,params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export const getPostStacksNameFilesContentUrl = (name: string,) => {
+
+
+
+
+  return `/api/stacks/${name}/files/content`
+}
+
+/**
+ * @summary POST /api/stacks/{name}/files/content
+ */
+export const postStacksNameFilesContent = async (name: string,
+    stackFileWriteRequest: NonReadonly<StackFileWriteRequest>, options?: Parameters<typeof orvalInstance>[1]): Promise<StackFileWriteResponseBody> => {
+
+  return orvalInstance<StackFileWriteResponseBody>(getPostStacksNameFilesContentUrl(name),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(stackFileWriteRequest)
+  }
+);}
+
+
+
+
+
+export const getPostStacksNameFilesContentMutationKey = () => ['postStacksNameFilesContent'] as const;
+
+export const getPostStacksNameFilesContentMutationOptions = <TError = ErrorType<ApiError>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof postStacksNameFilesContent>>, TError,PostStacksNameFilesContentMutationVariables, TContext>, request?: SecondParameter<typeof orvalInstance>}
+): UseMutationOptions<Awaited<ReturnType<typeof postStacksNameFilesContent>>, TError,PostStacksNameFilesContentMutationVariables, TContext> => {
+
+const mutationKey = getPostStacksNameFilesContentMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof postStacksNameFilesContent>>, PostStacksNameFilesContentMutationVariables> = (props) => {
+          const {name,data} = props ?? {};
+
+          return  postStacksNameFilesContent(name,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type PostStacksNameFilesContentMutationResult = NonNullable<Awaited<ReturnType<typeof postStacksNameFilesContent>>>
+    export type PostStacksNameFilesContentMutationBody = NonReadonly<StackFileWriteRequest>
+    export type PostStacksNameFilesContentMutationError = ErrorType<ApiError>
+    export type PostStacksNameFilesContentMutationVariables = {name: string;data: NonReadonly<StackFileWriteRequest>}
+
+    /** @summary POST /api/stacks/{name}/files/content */
+export const usePostStacksNameFilesContent = <TError = ErrorType<ApiError>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof postStacksNameFilesContent>>, TError,PostStacksNameFilesContentMutationVariables, TContext>, request?: SecondParameter<typeof orvalInstance>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof postStacksNameFilesContent>>,
+        TError,
+        PostStacksNameFilesContentMutationVariables,
+        TContext
+      > => {
+      return useMutation(getPostStacksNameFilesContentMutationOptions(options), queryClient);
+    }
+    export const getPutStacksNameFilesContentUrl = (name: string,) => {
+
+
+
+
+  return `/api/stacks/${name}/files/content`
+}
+
+/**
+ * @summary PUT /api/stacks/{name}/files/content
+ */
+export const putStacksNameFilesContent = async (name: string,
+    stackFileWriteRequest: NonReadonly<StackFileWriteRequest>, options?: Parameters<typeof orvalInstance>[1]): Promise<StackFileWriteResponseBody> => {
+
+  return orvalInstance<StackFileWriteResponseBody>(getPutStacksNameFilesContentUrl(name),
+  {
+    ...options,
+    method: 'PUT',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(stackFileWriteRequest)
+  }
+);}
+
+
+
+
+
+export const getPutStacksNameFilesContentMutationKey = () => ['putStacksNameFilesContent'] as const;
+
+export const getPutStacksNameFilesContentMutationOptions = <TError = ErrorType<ApiError>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof putStacksNameFilesContent>>, TError,PutStacksNameFilesContentMutationVariables, TContext>, request?: SecondParameter<typeof orvalInstance>}
+): UseMutationOptions<Awaited<ReturnType<typeof putStacksNameFilesContent>>, TError,PutStacksNameFilesContentMutationVariables, TContext> => {
+
+const mutationKey = getPutStacksNameFilesContentMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof putStacksNameFilesContent>>, PutStacksNameFilesContentMutationVariables> = (props) => {
+          const {name,data} = props ?? {};
+
+          return  putStacksNameFilesContent(name,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type PutStacksNameFilesContentMutationResult = NonNullable<Awaited<ReturnType<typeof putStacksNameFilesContent>>>
+    export type PutStacksNameFilesContentMutationBody = NonReadonly<StackFileWriteRequest>
+    export type PutStacksNameFilesContentMutationError = ErrorType<ApiError>
+    export type PutStacksNameFilesContentMutationVariables = {name: string;data: NonReadonly<StackFileWriteRequest>}
+
+    /** @summary PUT /api/stacks/{name}/files/content */
+export const usePutStacksNameFilesContent = <TError = ErrorType<ApiError>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof putStacksNameFilesContent>>, TError,PutStacksNameFilesContentMutationVariables, TContext>, request?: SecondParameter<typeof orvalInstance>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof putStacksNameFilesContent>>,
+        TError,
+        PutStacksNameFilesContentMutationVariables,
+        TContext
+      > => {
+      return useMutation(getPutStacksNameFilesContentMutationOptions(options), queryClient);
+    }
+    export const getGetStacksNameFilesTreeUrl = (name: string,) => {
+
+
+
+
+  return `/api/stacks/${name}/files/tree`
+}
+
+/**
+ * @summary GET /api/stacks/{name}/files/tree
+ */
+export const getStacksNameFilesTree = async (name: string, options?: Parameters<typeof orvalInstance>[1]): Promise<StackFileEntry[] | null> => {
+
+  return orvalInstance<StackFileEntry[] | null>(getGetStacksNameFilesTreeUrl(name),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetStacksNameFilesTreeQueryKey = (name: string,) => {
+    return [
+    `/api/stacks/${name}/files/tree`
+    ] as const;
+    }
+
+
+export const getGetStacksNameFilesTreeQueryOptions = <TData = Awaited<ReturnType<typeof getStacksNameFilesTree>>, TError = ErrorType<ApiError>>(name: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getStacksNameFilesTree>>, TError, TData>>, request?: SecondParameter<typeof orvalInstance>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetStacksNameFilesTreeQueryKey(name);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getStacksNameFilesTree>>> = ({ signal }) => getStacksNameFilesTree(name, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: name !== null && name !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getStacksNameFilesTree>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetStacksNameFilesTreeQueryResult = NonNullable<Awaited<ReturnType<typeof getStacksNameFilesTree>>>
+export type GetStacksNameFilesTreeQueryError = ErrorType<ApiError>
+
+
+/** @summary GET /api/stacks/{name}/files/tree */
+export function useGetStacksNameFilesTree<TData = Awaited<ReturnType<typeof getStacksNameFilesTree>>, TError = ErrorType<ApiError>>(
+ name: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getStacksNameFilesTree>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getStacksNameFilesTree>>,
+          TError,
+          Awaited<ReturnType<typeof getStacksNameFilesTree>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof orvalInstance>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary GET /api/stacks/{name}/files/tree */
+export function useGetStacksNameFilesTree<TData = Awaited<ReturnType<typeof getStacksNameFilesTree>>, TError = ErrorType<ApiError>>(
+ name: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getStacksNameFilesTree>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getStacksNameFilesTree>>,
+          TError,
+          Awaited<ReturnType<typeof getStacksNameFilesTree>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof orvalInstance>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary GET /api/stacks/{name}/files/tree */
+export function useGetStacksNameFilesTree<TData = Awaited<ReturnType<typeof getStacksNameFilesTree>>, TError = ErrorType<ApiError>>(
+ name: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getStacksNameFilesTree>>, TError, TData>>, request?: SecondParameter<typeof orvalInstance>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/** @summary GET /api/stacks/{name}/files/tree */
+export function useGetStacksNameFilesTree<TData = Awaited<ReturnType<typeof getStacksNameFilesTree>>, TError = ErrorType<ApiError>>(
+ name: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getStacksNameFilesTree>>, TError, TData>>, request?: SecondParameter<typeof orvalInstance>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetStacksNameFilesTreeQueryOptions(name,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export const getPostStackActionPullUrl = (name: string,) => {
 
 
 

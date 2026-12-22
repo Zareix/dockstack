@@ -1,6 +1,8 @@
 import {
+  FileIcon,
   InfoIcon,
   PlusIcon,
+  SidebarSimpleIcon,
   SquareSplitVerticalIcon,
   TabsIcon,
   WarningIcon,
@@ -8,10 +10,11 @@ import {
 } from "@phosphor-icons/react"
 import { FloppyDiskIcon } from "@phosphor-icons/react/dist/ssr/FloppyDisk"
 import { useQueryClient } from "@tanstack/react-query"
-import { lazy, Suspense, useEffect, useRef, useState } from "react"
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react"
 import type { ReactNode } from "react"
 import { toast } from "sonner"
 
+import { StackFileTree } from "#/components/stacks/file-tree"
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "#/components/ui/alert"
 import { Button } from "#/components/ui/button"
 import { Spinner } from "#/components/ui/spinner"
@@ -19,14 +22,19 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "#/components/ui/tabs"
 import { Tooltip, TooltipContent, TooltipTrigger } from "#/components/ui/tooltip"
 import {
   getGetStacksDriftQueryKey,
+  getGetStacksNameFilesContentQueryKey,
   getGetStacksNameFilesQueryKey,
+  getGetStacksNameFilesTreeQueryKey,
   getGetStacksNameQueryKey,
   useGetStacksNameFiles,
+  useGetStacksNameFilesContent,
+  useGetStacksNameFilesTree,
   usePostStacksNameEnv,
   usePostStacksNameValidate,
   usePutStacksNameFiles,
+  usePutStacksNameFilesContent,
 } from "#/lib/api/generated"
-import type { ComposeDiagnostics } from "#/lib/api/generated/model"
+import type { ComposeDiagnostics, StackFileEntry } from "#/lib/api/generated/model"
 import { useSession } from "#/lib/app-context/session"
 import { cn } from "#/lib/utils"
 
@@ -35,6 +43,7 @@ const Editor = lazy(() => import("#/components/editor/monaco-file-editor"))
 type ViewMode = "tabs" | "split"
 
 const VIEW_MODE_KEY = "dockstack:stack-files-view"
+const FILE_TREE_KEY = "dockstack:stack-files-tree"
 
 function readViewMode(): ViewMode {
   if (typeof window === "undefined") return "tabs"
@@ -56,6 +65,34 @@ function useViewMode() {
     }
   }
   return [mode, update] as const
+}
+
+function readFileTreeOpen(): boolean {
+  if (typeof window === "undefined") return true
+  try {
+    return window.localStorage.getItem(FILE_TREE_KEY) !== "hidden"
+  } catch {
+    return true
+  }
+}
+
+function useFileTreeOpen() {
+  const [open, setOpen] = useState<boolean>(readFileTreeOpen)
+  const update = (next: boolean) => {
+    setOpen(next)
+    try {
+      window.localStorage.setItem(FILE_TREE_KEY, next ? "open" : "hidden")
+    } catch {
+      // localStorage can be unavailable in private or restricted contexts.
+    }
+  }
+  return [open, update] as const
+}
+
+function formatFileSize(bytes: number) {
+  if (bytes < 1024) return `${bytes} B`
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
 }
 
 function EditorPane({
@@ -82,6 +119,39 @@ function EditorPane({
         </Suspense>
       </div>
     </div>
+  )
+}
+
+function BinaryFilePlaceholder({ entry }: { entry: StackFileEntry }) {
+  return (
+    <div className="flex h-[60vh] flex-col items-center justify-center gap-2 rounded-md border border-dashed text-center text-sm text-muted-foreground md:h-[70vh]">
+      <FileIcon className="size-8 opacity-60" />
+      <p className="font-mono text-xs text-foreground">{entry.path}</p>
+      <p>Binary files cannot be edited ({formatFileSize(entry.size)}).</p>
+    </div>
+  )
+}
+
+function FileTreeToggle({ open, onChange }: { open: boolean; onChange: (open: boolean) => void }) {
+  const label = open ? "Hide file tree" : "Show file tree"
+
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <Button
+            variant="outline"
+            size="icon-sm"
+            onClick={() => onChange(!open)}
+            aria-label={label}
+            aria-pressed={open}
+          >
+            <SidebarSimpleIcon weight={open ? "fill" : "regular"} />
+          </Button>
+        }
+      />
+      <TooltipContent>{label}</TooltipContent>
+    </Tooltip>
   )
 }
 
@@ -116,6 +186,8 @@ function ViewModeToggle({
 
 function FilesToolbar({
   leading,
+  fileTreeOpen,
+  onFileTreeOpenChange,
   viewMode,
   onViewModeChange,
   showCreate,
@@ -127,6 +199,8 @@ function FilesToolbar({
   readOnly = false,
 }: {
   leading?: ReactNode
+  fileTreeOpen: boolean
+  onFileTreeOpenChange: (open: boolean) => void
   viewMode: ViewMode
   onViewModeChange: (mode: ViewMode) => void
   showCreate: boolean
@@ -147,6 +221,7 @@ function FilesToolbar({
         </Button>
       )}
       <div className="ml-auto flex items-center gap-2">
+        <FileTreeToggle open={fileTreeOpen} onChange={onFileTreeOpenChange} />
         <ViewModeToggle mode={viewMode} onChange={onViewModeChange} />
         {!readOnly && (
           <Button size="sm" onClick={onSave} disabled={savePending || !dirty}>
@@ -358,34 +433,49 @@ export function StackFiles({ stackName }: { stackName: string }) {
   const [envContent, setEnvContent] = useState<string | undefined>(undefined)
   const [diagnostics, setDiagnostics] = useState<ComposeDiagnostics | null>(null)
   const [activeTab, setActiveTab] = useState<string | null>(null)
+  const [extraDrafts, setExtraDrafts] = useState<Record<string, string>>({})
+  const [extraBase, setExtraBase] = useState<Record<string, string>>({})
+  const [saving, setSaving] = useState(false)
   const [viewMode, setViewMode] = useViewMode()
+  const [fileTreeOpen, setFileTreeOpen] = useFileTreeOpen()
   const composeDirty = useRef(false)
   const envDirty = useRef(false)
   const validationSeq = useRef(0)
 
   const filesQuery = useGetStacksNameFiles(stackName)
+  const treeQuery = useGetStacksNameFilesTree(stackName)
+  const treeFiles = treeQuery.data ?? []
   const savedCompose = filesQuery.data?.compose
-  const saveMutation = usePutStacksNameFiles({
-    mutation: {
-      onSuccess: (data) => {
-        composeDirty.current = false
-        envDirty.current = false
-        queryClient.invalidateQueries({ queryKey: getGetStacksNameFilesQueryKey(stackName) })
-        queryClient.invalidateQueries({ queryKey: getGetStacksNameQueryKey(stackName) })
-        queryClient.invalidateQueries({ queryKey: getGetStacksDriftQueryKey() })
-        setDiagnostics(data.diagnostics)
-        toast.success("Saved")
-      },
-      onError: () => toast.error("Failed to save"),
-    },
-  })
+  const composeFile = filesQuery.data?.composeFile
 
+  const tab = activeTab ?? composeFile
+  const isCoreFile = !!tab && (tab === composeFile || tab === ".env")
+  const selectedEntry = useMemo(
+    () => (tab ? treeFiles.find((f) => f.path === tab) : undefined),
+    [treeFiles, tab],
+  )
+  const isSelectedBinary = !isCoreFile && !!selectedEntry?.binary
+
+  const extraFileQuery = useGetStacksNameFilesContent(
+    stackName,
+    { path: tab ?? "" },
+    {
+      query: {
+        enabled: !!tab && !isCoreFile && !isSelectedBinary,
+        retry: false,
+      },
+    },
+  )
+
+  const saveMutation = usePutStacksNameFiles()
+  const saveExtraMutation = usePutStacksNameFilesContent()
   const validateMutation = usePostStacksNameValidate()
 
   const createDotEnvMutation = usePostStacksNameEnv({
     mutation: {
       onSuccess: () => {
         queryClient.invalidateQueries({ queryKey: getGetStacksNameFilesQueryKey(stackName) })
+        queryClient.invalidateQueries({ queryKey: getGetStacksNameFilesTreeQueryKey(stackName) })
         queryClient.invalidateQueries({ queryKey: getGetStacksDriftQueryKey() })
         setActiveTab(".env")
         toast.success("Created .env")
@@ -401,6 +491,8 @@ export function StackFiles({ stackName }: { stackName: string }) {
     setActiveTab(null)
     setEnvContent(undefined)
     setDiagnostics(null)
+    setExtraDrafts({})
+    setExtraBase({})
   }, [stackName])
 
   useEffect(() => {
@@ -408,6 +500,14 @@ export function StackFiles({ stackName }: { stackName: string }) {
     if (!composeDirty.current) setCompose(filesQuery.data.compose)
     if (!envDirty.current) setEnvContent(filesQuery.data.env ?? undefined)
   }, [filesQuery.data])
+
+  useEffect(() => {
+    const data = extraFileQuery.data
+    if (!data) return
+    setExtraBase((prev) =>
+      prev[data.path] === data.content ? prev : { ...prev, [data.path]: data.content },
+    )
+  }, [extraFileQuery.data])
 
   useEffect(() => {
     const seq = ++validationSeq.current
@@ -425,11 +525,26 @@ export function StackFiles({ stackName }: { stackName: string }) {
     return () => clearTimeout(timer)
   }, [compose, envContent, savedCompose, stackName])
 
-  const isDirty =
-    filesQuery.data &&
-    (compose !== filesQuery.data.compose || envContent !== (filesQuery.data.env ?? undefined))
+  const composeIsDirty = !!filesQuery.data && compose !== filesQuery.data.compose
+  const envIsDirty = !!filesQuery.data && envContent !== (filesQuery.data.env ?? undefined)
+  const coreDirty = composeIsDirty || envIsDirty
 
-  const tab = activeTab ?? filesQuery.data?.composeFile
+  const dirtyExtraPaths = useMemo(
+    () =>
+      Object.entries(extraDrafts)
+        .filter(([path, value]) => value !== (extraBase[path] ?? ""))
+        .map(([path]) => path),
+    [extraDrafts, extraBase],
+  )
+
+  const dirtyPaths = useMemo(() => {
+    const set = new Set<string>(dirtyExtraPaths)
+    if (composeIsDirty && composeFile) set.add(composeFile)
+    if (envIsDirty) set.add(".env")
+    return set
+  }, [dirtyExtraPaths, composeIsDirty, composeFile, envIsDirty])
+
+  const isDirty = coreDirty || dirtyExtraPaths.length > 0
   const showEnvTab = envContent !== undefined || activeTab === ".env"
 
   const changeCompose = (value: string) => {
@@ -440,6 +555,10 @@ export function StackFiles({ stackName }: { stackName: string }) {
   const changeEnv = (value: string) => {
     setEnvContent(value)
     envDirty.current = true
+  }
+
+  const changeExtraFile = (path: string, value: string) => {
+    setExtraDrafts((prev) => ({ ...prev, [path]: value }))
   }
 
   const addMissingEnvKeys = (keys: string[]) => {
@@ -473,100 +592,218 @@ export function StackFiles({ stackName }: { stackName: string }) {
     envDirty.current = true
   }
 
-  const save = () => {
-    if (!filesQuery.data) return
-    saveMutation.mutate({
-      name: stackName,
-      data: {
-        compose: compose,
-        composeFile: filesQuery.data.composeFile,
-        env: envContent,
-      },
-    })
+  const save = async () => {
+    if (!filesQuery.data || saving) return
+    setSaving(true)
+    try {
+      if (coreDirty) {
+        const data = await saveMutation.mutateAsync({
+          name: stackName,
+          data: {
+            compose,
+            composeFile: filesQuery.data.composeFile,
+            env: envContent,
+          },
+        })
+        composeDirty.current = false
+        envDirty.current = false
+        setDiagnostics(data.diagnostics)
+        queryClient.invalidateQueries({ queryKey: getGetStacksNameFilesQueryKey(stackName) })
+        queryClient.invalidateQueries({ queryKey: getGetStacksNameQueryKey(stackName) })
+      }
+
+      for (const path of dirtyExtraPaths) {
+        const content = extraDrafts[path]
+        await saveExtraMutation.mutateAsync({
+          name: stackName,
+          data: { path, content },
+        })
+        setExtraBase((prev) => ({ ...prev, [path]: content }))
+        setExtraDrafts((prev) => {
+          const next = { ...prev }
+          delete next[path]
+          return next
+        })
+        queryClient.setQueryData(getGetStacksNameFilesContentQueryKey(stackName, { path }), {
+          path,
+          content,
+        })
+      }
+
+      queryClient.invalidateQueries({ queryKey: getGetStacksNameFilesTreeQueryKey(stackName) })
+      queryClient.invalidateQueries({ queryKey: getGetStacksDriftQueryKey() })
+      toast.success("Saved")
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Failed to save")
+    } finally {
+      setSaving(false)
+    }
   }
 
   const createEnv = () => createDotEnvMutation.mutate({ name: stackName })
+
+  const handleFileCreated = (path: string) => {
+    queryClient.invalidateQueries({ queryKey: getGetStacksNameFilesTreeQueryKey(stackName) })
+    if (path === ".env" || path === composeFile) {
+      queryClient.invalidateQueries({ queryKey: getGetStacksNameFilesQueryKey(stackName) })
+    } else {
+      queryClient.setQueryData(getGetStacksNameFilesContentQueryKey(stackName, { path }), {
+        path,
+        content: "",
+      })
+      setExtraBase((prev) => ({ ...prev, [path]: "" }))
+    }
+    setActiveTab(path)
+  }
+
+  const renderExtraEditor = (path: string, showLabel: boolean) => {
+    if (selectedEntry?.binary) {
+      return <BinaryFilePlaceholder entry={selectedEntry} />
+    }
+    if (extraFileQuery.error) {
+      return (
+        <Alert variant="destructive">
+          <WarningIcon />
+          <AlertTitle>Unable to open {path}</AlertTitle>
+          <AlertDescription>{extraFileQuery.error.message}</AlertDescription>
+        </Alert>
+      )
+    }
+    if (extraFileQuery.isPending && !(path in extraDrafts)) {
+      return (
+        <div className="flex h-[60vh] items-center justify-center rounded-md border md:h-[70vh]">
+          <Spinner />
+        </div>
+      )
+    }
+    const value = path in extraDrafts ? extraDrafts[path] : (extraFileQuery.data?.content ?? "")
+    return (
+      <EditorPane
+        showLabel={showLabel}
+        filename={path}
+        value={value}
+        onChange={(next) => changeExtraFile(path, next)}
+        readOnly={readOnly}
+      />
+    )
+  }
 
   return (
     <>
       {filesQuery.isLoading && <p className="text-sm text-muted-foreground">Loading...</p>}
       {filesQuery.error && <p className="text-sm text-destructive">{filesQuery.error.message}</p>}
       {filesQuery.data && tab && (
-        <>
-          {viewMode === "tabs" ? (
-            <Tabs
-              value={tab}
-              onValueChange={(value) => setActiveTab(String(value))}
-              className="gap-0"
-            >
-              <FilesToolbar
-                leading={
-                  <TabsList className="dark rounded-b-none bg-[#1e1e1e]">
-                    <TabsTrigger value={filesQuery.data.composeFile} className="font-mono text-xs">
-                      {filesQuery.data.composeFile}
-                    </TabsTrigger>
-                    {showEnvTab && (
-                      <TabsTrigger value=".env" className="font-mono text-xs">
-                        .env
+        <div className="flex flex-col gap-4 md:flex-row md:items-start">
+          {fileTreeOpen && (
+            <StackFileTree
+              stackName={stackName}
+              files={treeFiles}
+              composeFile={filesQuery.data.composeFile}
+              selectedPath={tab}
+              dirtyPaths={dirtyPaths}
+              onSelect={setActiveTab}
+              onCreated={handleFileCreated}
+              readOnly={readOnly}
+              isLoading={treeQuery.isLoading}
+            />
+          )}
+          <div className="min-w-0 flex-1">
+            {viewMode === "tabs" ? (
+              <Tabs
+                value={tab}
+                onValueChange={(value) => setActiveTab(String(value))}
+                className="gap-0"
+              >
+                <FilesToolbar
+                  leading={
+                    <TabsList className="dark rounded-b-none bg-[#1e1e1e]">
+                      <TabsTrigger
+                        value={filesQuery.data.composeFile}
+                        className="font-mono text-xs"
+                      >
+                        {filesQuery.data.composeFile}
                       </TabsTrigger>
-                    )}
-                  </TabsList>
-                }
-                viewMode={viewMode}
-                onViewModeChange={setViewMode}
-                showCreate={envContent === undefined}
-                onCreateEnv={createEnv}
-                createPending={createDotEnvMutation.isPending}
-                onSave={save}
-                savePending={saveMutation.isPending}
-                dirty={!!isDirty}
-                readOnly={readOnly}
-              />
-              <TabsContent value={tab}>
-                <EditorPane
-                  showLabel={false}
-                  filename={tab}
-                  value={tab === filesQuery.data.composeFile ? compose : (envContent ?? "")}
-                  onChange={tab === filesQuery.data.composeFile ? changeCompose : changeEnv}
+                      {showEnvTab && (
+                        <TabsTrigger value=".env" className="font-mono text-xs">
+                          .env
+                        </TabsTrigger>
+                      )}
+                      {!isCoreFile && (
+                        <TabsTrigger value={tab} className="font-mono text-xs">
+                          {tab}
+                        </TabsTrigger>
+                      )}
+                    </TabsList>
+                  }
+                  fileTreeOpen={fileTreeOpen}
+                  onFileTreeOpenChange={setFileTreeOpen}
+                  viewMode={viewMode}
+                  onViewModeChange={setViewMode}
+                  showCreate={envContent === undefined}
+                  onCreateEnv={createEnv}
+                  createPending={createDotEnvMutation.isPending}
+                  onSave={save}
+                  savePending={saving}
+                  dirty={isDirty}
+                  readOnly={readOnly}
                 />
-              </TabsContent>
-            </Tabs>
-          ) : (
-            <div className="flex flex-col">
-              <FilesToolbar
-                viewMode={viewMode}
-                onViewModeChange={setViewMode}
-                showCreate={false}
-                onCreateEnv={createEnv}
-                createPending={createDotEnvMutation.isPending}
-                onSave={save}
-                savePending={saveMutation.isPending}
-                dirty={!!isDirty}
-                readOnly={readOnly}
-              />
-              <SplitEditors
-                composeFile={filesQuery.data.composeFile}
-                compose={compose}
-                envContent={envContent}
-                onComposeChange={changeCompose}
-                onEnvChange={changeEnv}
-                onCreateEnv={createEnv}
-                createPending={createDotEnvMutation.isPending}
-                readOnly={readOnly}
-              />
-            </div>
-          )}
-          {(diagnostics || validateMutation.isPending) && (
-            <div className="mt-4">
-              <DiagnosticsPanel
-                diagnostics={diagnostics}
-                onAddMissingEnv={addMissingEnvKeys}
-                onClearUnusedEnv={clearUnusedEnvKeys}
-                readOnly={readOnly}
-              />
-            </div>
-          )}
-        </>
+                <TabsContent value={tab}>
+                  {isCoreFile ? (
+                    <EditorPane
+                      showLabel={false}
+                      filename={tab}
+                      value={tab === filesQuery.data.composeFile ? compose : (envContent ?? "")}
+                      onChange={tab === filesQuery.data.composeFile ? changeCompose : changeEnv}
+                      readOnly={readOnly}
+                    />
+                  ) : (
+                    renderExtraEditor(tab, false)
+                  )}
+                </TabsContent>
+              </Tabs>
+            ) : (
+              <div className="flex flex-col">
+                <FilesToolbar
+                  fileTreeOpen={fileTreeOpen}
+                  onFileTreeOpenChange={setFileTreeOpen}
+                  viewMode={viewMode}
+                  onViewModeChange={setViewMode}
+                  showCreate={false}
+                  onCreateEnv={createEnv}
+                  createPending={createDotEnvMutation.isPending}
+                  onSave={save}
+                  savePending={saving}
+                  dirty={isDirty}
+                  readOnly={readOnly}
+                />
+                {isCoreFile ? (
+                  <SplitEditors
+                    composeFile={filesQuery.data.composeFile}
+                    compose={compose}
+                    envContent={envContent}
+                    onComposeChange={changeCompose}
+                    onEnvChange={changeEnv}
+                    onCreateEnv={createEnv}
+                    createPending={createDotEnvMutation.isPending}
+                    readOnly={readOnly}
+                  />
+                ) : (
+                  renderExtraEditor(tab, true)
+                )}
+              </div>
+            )}
+            {(diagnostics || validateMutation.isPending) && (
+              <div className="mt-4">
+                <DiagnosticsPanel
+                  diagnostics={diagnostics}
+                  onAddMissingEnv={addMissingEnvKeys}
+                  onClearUnusedEnv={clearUnusedEnvKeys}
+                  readOnly={readOnly}
+                />
+              </div>
+            )}
+          </div>
+        </div>
       )}
     </>
   )

@@ -211,6 +211,111 @@ func (d *Deps) handleStackFilesSave(ctx context.Context, in *struct {
 	return resp, nil
 }
 
+func mapStackFileError(ctx context.Context, err error, fallback string) error {
+	switch {
+	case errors.Is(err, dockerapi.ErrStackNotFound):
+		return huma.Error404NotFound("stack not found")
+	case errors.Is(err, os.ErrNotExist):
+		return huma.Error404NotFound("file not found")
+	case errors.Is(err, dockerapi.ErrInvalidPath),
+		errors.Is(err, dockerapi.ErrSymlinkNotAllowed),
+		errors.Is(err, dockerapi.ErrIsDirectory):
+		return huma.Error400BadRequest(err.Error())
+	case errors.Is(err, dockerapi.ErrFileExists):
+		return huma.Error409Conflict(err.Error())
+	case errors.Is(err, dockerapi.ErrBinaryFile):
+		return huma.NewError(http.StatusUnsupportedMediaType, err.Error())
+	case errors.Is(err, dockerapi.ErrFileTooLarge):
+		return huma.NewError(http.StatusRequestEntityTooLarge, err.Error())
+	default:
+		web.LogError(web.RequestFrom(ctx), err)
+		return huma.Error500InternalServerError(fallback)
+	}
+}
+
+func (d *Deps) handleStackFilesTree(ctx context.Context, in *nameInput) (*web.ListOutput[dockerapi.StackFileEntry], error) {
+	if err := validateStackName(in.Name); err != nil {
+		return nil, err
+	}
+	files, err := d.Stacks.ListStackFiles(in.Name)
+	if err != nil {
+		return nil, mapStackFileError(ctx, err, "failed to list stack files")
+	}
+	return &web.ListOutput[dockerapi.StackFileEntry]{Body: files}, nil
+}
+
+type stackFileReadInput struct {
+	Name string `path:"name"`
+	Path string `query:"path" required:"true" doc:"Relative file path within the stack directory"`
+}
+
+type stackFileContentResponse struct {
+	Body struct {
+		Path    string `json:"path"`
+		Content string `json:"content"`
+	}
+}
+
+func (d *Deps) handleStackFileRead(ctx context.Context, in *stackFileReadInput) (*stackFileContentResponse, error) {
+	if err := validateStackName(in.Name); err != nil {
+		return nil, err
+	}
+	content, err := d.Stacks.ReadStackFile(in.Name, in.Path)
+	if err != nil {
+		return nil, mapStackFileError(ctx, err, "failed to read file")
+	}
+	resp := &stackFileContentResponse{}
+	resp.Body.Path = in.Path
+	resp.Body.Content = content
+	return resp, nil
+}
+
+type stackFileWriteRequest struct {
+	Path    string `json:"path" required:"true" doc:"Relative file path within the stack directory"`
+	Content string `json:"content"`
+}
+
+type stackFileWriteResponse struct {
+	Body struct {
+		Path    string `json:"path"`
+		Success bool   `json:"success"`
+	}
+}
+
+func (d *Deps) handleStackFileWrite(ctx context.Context, stackName string, req stackFileWriteRequest, createOnly bool) (*stackFileWriteResponse, error) {
+	if err := validateStackName(stackName); err != nil {
+		return nil, err
+	}
+	auditAction := "stack.file.save"
+	if createOnly {
+		auditAction = "stack.file.create"
+	}
+	cleanPath, err := d.Stacks.WriteStackFile(stackName, req.Path, req.Content, createOnly)
+	if err != nil {
+		d.Audit(ctx, auditAction, stackName, err)
+		return nil, mapStackFileError(ctx, err, "failed to write file")
+	}
+	d.RecordAudit(ctx, nil, auditAction, stackName, "success", "path="+cleanPath)
+	resp := &stackFileWriteResponse{}
+	resp.Body.Path = cleanPath
+	resp.Body.Success = true
+	return resp, nil
+}
+
+func (d *Deps) handleStackFileCreate(ctx context.Context, in *struct {
+	Name string `path:"name"`
+	Body stackFileWriteRequest
+}) (*stackFileWriteResponse, error) {
+	return d.handleStackFileWrite(ctx, in.Name, in.Body, true)
+}
+
+func (d *Deps) handleStackFileSave(ctx context.Context, in *struct {
+	Name string `path:"name"`
+	Body stackFileWriteRequest
+}) (*stackFileWriteResponse, error) {
+	return d.handleStackFileWrite(ctx, in.Name, in.Body, false)
+}
+
 type stackValidateRequest struct {
 	Compose string  `json:"compose"`
 	Env     *string `json:"env,omitempty"`
@@ -590,6 +695,10 @@ func (d *Deps) registerStacks(api huma.API, router chi.Router) {
 	huma.Get(api, "/api/stacks/{name}/containers", d.handleStackContainers, d.AuthMW)
 	huma.Get(api, "/api/stacks/{name}/files", d.handleStackFilesGet, d.AuthMW)
 	huma.Put(api, "/api/stacks/{name}/files", d.handleStackFilesSave, d.AdminMW)
+	huma.Get(api, "/api/stacks/{name}/files/tree", d.handleStackFilesTree, d.AuthMW)
+	huma.Get(api, "/api/stacks/{name}/files/content", d.handleStackFileRead, d.AuthMW)
+	huma.Post(api, "/api/stacks/{name}/files/content", d.handleStackFileCreate, d.AdminMW)
+	huma.Put(api, "/api/stacks/{name}/files/content", d.handleStackFileSave, d.AdminMW)
 	huma.Post(api, "/api/stacks/{name}/validate", d.handleStackValidate, d.AuthMW)
 	huma.Post(api, "/api/stacks/{name}/env", d.handleStackCreateEnv, d.AdminMW)
 	huma.Post(api, "/api/stacks/{name}/rename", d.handleStackRename, d.AdminMW)

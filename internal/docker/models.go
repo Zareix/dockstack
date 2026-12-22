@@ -156,3 +156,9 @@ type SystemPruneResult struct {
 type StackStatusInfo struct {
 	Status StackStatus `json:"status"`
 }
+
+type StackFileEntry struct {
+	Path   string `json:"path"`
+	Size   int64  `json:"size"`
+	Binary bool   `json:"binary"`
+}
