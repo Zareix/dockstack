@@ -16,6 +16,7 @@ Dockstack est une interface web auto-hébergée pour gérer vos stacks Docker Co
 - **Redéploiement par webhook** — pull et recréation d'une stack depuis une CI ou un hook Git (`POST /api/stacks/{name}/redeploy`), ou recréation de toutes les stacks en cours d'exécution
 - **Détection des mises à jour d'images** — badge par stack quand un digest d'image plus récent est disponible, avec mise à jour en un clic et en streaming
 - **Détection de dérive** — badge par stack quand le fichier compose ou le `.env` ne correspond plus aux conteneurs en cours d'exécution
+- **Flux d'activité** — événements Docker récents (arrêt/OOM/redémarrage de conteneurs, pulls d'images) et actions de stacks, conservés en mémoire (effacés au redémarrage)
 - **Connexion OIDC / OAuth** — n'importe quel fournisseur OpenID Connect (Pocket ID, Authentik, etc.), plus les passkeys
 - **Non-intrusif** — appelle le socket Docker ou de simples commandes `docker compose` en coulisses ; entièrement compatible avec une utilisation manuelle en CLI, **aucun lock-in**
 

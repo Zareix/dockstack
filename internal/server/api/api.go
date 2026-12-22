@@ -17,8 +17,9 @@ var Version = "dev"
 
 type Deps struct {
 	*auth.Deps
-	Docker *dockerapi.Client
-	Stacks *dockerapi.Stacks
+	Docker   *dockerapi.Client
+	Stacks   *dockerapi.Stacks
+	Activity *dockerapi.ActivityFeed
 }
 
 func publicAPIConfig() huma.Config {
@@ -50,6 +51,7 @@ func Mount(router chi.Router, d *Deps) huma.API {
 	d.registerImages(api)
 	d.registerVolumes(api)
 	d.registerNetworks(api)
+	d.registerActivity(api)
 	ws.Mount(router, &ws.Deps{Store: d.Store, Docker: d.Docker, Stacks: d.Stacks})
 
 	return api

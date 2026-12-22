@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
@@ -14,9 +15,10 @@ import (
 )
 
 type App struct {
-	cfg    *config.Config
-	docker *dockerapi.Client
-	stacks *dockerapi.Stacks
+	cfg      *config.Config
+	docker   *dockerapi.Client
+	stacks   *dockerapi.Stacks
+	activity *dockerapi.ActivityFeed
 }
 
 type Server struct {
@@ -31,8 +33,17 @@ func New(cfg *config.Config, store *auth.Store) (*Server, *App, error) {
 		return nil, nil, err
 	}
 	stacks := dockerapi.NewStacks(dockerClient, cfg.StacksDir, cfg.DockerConfigDir, cfg.ServerHost, cfg.AutodetectURLBaseDomain)
-	app := &App{cfg: cfg, docker: dockerClient, stacks: stacks}
+	app := &App{
+		cfg:      cfg,
+		docker:   dockerClient,
+		stacks:   stacks,
+		activity: dockerapi.NewActivityFeed(dockerapi.ActivityBufferSize),
+	}
 	return &Server{cfg: cfg, store: store, app: app}, app, nil
+}
+
+func (a *App) WatchActivity(ctx context.Context) {
+	a.docker.WatchActivity(ctx, a.activity)
 }
 
 func (s *Server) deps() *api.Deps {
@@ -41,8 +52,9 @@ func (s *Server) deps() *api.Deps {
 			Cfg:   s.cfg,
 			Store: s.store,
 		},
-		Docker: s.app.docker,
-		Stacks: s.app.stacks,
+		Docker:   s.app.docker,
+		Stacks:   s.app.stacks,
+		Activity: s.app.activity,
 	}
 }
 

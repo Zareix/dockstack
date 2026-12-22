@@ -19,6 +19,7 @@ import (
 	"github.com/zareix/dockstack/internal/auth"
 	"github.com/zareix/dockstack/internal/config"
 	"github.com/zareix/dockstack/internal/db"
+	dockerapi "github.com/zareix/dockstack/internal/docker"
 )
 
 func newTestServer(t *testing.T) (*Server, *sql.DB) {
@@ -871,5 +872,51 @@ func TestStackMultiFileAPI(t *testing.T) {
 		if !strings.Contains(rr.Body.String(), `"action":"`+action+`"`) {
 			t.Errorf("audit log missing %s: %s", action, rr.Body.String())
 		}
+	}
+}
+
+func TestActivityFeed(t *testing.T) {
+	srv, _ := newTestServer(t)
+	h := srv.Handler()
+
+	if rr := doJSON(t, h, http.MethodGet, "/api/activity", nil, nil); rr.Code != http.StatusUnauthorized {
+		t.Fatalf("activity without auth: %d", rr.Code)
+	}
+
+	cookies := signInAsAdmin(t, h)
+	rr := doJSON(t, h, http.MethodGet, "/api/activity", nil, cookies)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("activity list: %d %s", rr.Code, rr.Body.String())
+	}
+	if strings.TrimSpace(rr.Body.String()) != "[]" {
+		t.Fatalf("expected empty activity list, got: %s", rr.Body.String())
+	}
+
+	srv.app.activity.Add(dockerapi.ActivityEvent{
+		Type: "container", Action: "oom", Status: "failure", Stack: "demo", Container: "demo_app_1",
+	})
+
+	if rr := doJSON(t, h, http.MethodPost, "/api/stacks/missing/up", nil, cookies); rr.Code != http.StatusInternalServerError {
+		t.Fatalf("stack action with docker unavailable: %d %s", rr.Code, rr.Body.String())
+	}
+
+	rr = doJSON(t, h, http.MethodGet, "/api/activity?limit=1", nil, cookies)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("activity list: %d %s", rr.Code, rr.Body.String())
+	}
+	var events []dockerapi.ActivityEvent
+	if err := json.Unmarshal(rr.Body.Bytes(), &events); err != nil {
+		t.Fatal(err)
+	}
+	if len(events) != 1 {
+		t.Fatalf("expected 1 event with limit=1, got: %+v", events)
+	}
+	if events[0].Type != "stack" || events[0].Action != "up" || events[0].Stack != "missing" || events[0].Status != "failure" {
+		t.Fatalf("unexpected stack activity: %+v", events[0])
+	}
+
+	rr = doJSON(t, h, http.MethodGet, "/api/activity", nil, cookies)
+	if rr.Code != http.StatusOK || !bytes.Contains(rr.Body.Bytes(), []byte(`"action":"oom"`)) {
+		t.Fatalf("docker event missing from activity: %d %s", rr.Code, rr.Body.String())
 	}
 }
