@@ -5,6 +5,7 @@ import {
   ImagesIcon,
   MoonIcon,
   NetworkIcon,
+  PulseIcon,
   SignOutIcon,
   StackIcon,
   SunIcon,
@@ -79,6 +80,11 @@ const RESOURCES_LINKS: Array<{
     label: "Networks",
     linkOptions: { to: "/networks" },
     icon: <NetworkIcon className="size-5" />,
+  },
+  {
+    label: "Activity",
+    linkOptions: { to: "/activity" },
+    icon: <PulseIcon className="size-5" />,
   },
 ] as const
 

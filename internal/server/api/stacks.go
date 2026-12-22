@@ -448,6 +448,7 @@ func (d *Deps) handleStackDestroy(ctx context.Context, in *nameInput) (*web.OKRe
 func (d *Deps) handleStacksRedeploy(ctx context.Context, _ *struct{}) (*web.ListOutput[dockerapi.RedeployResult], error) {
 	results := d.Stacks.RedeployAllRunning(ctx, d.Cfg.RedeploySkip)
 	d.Audit(ctx, "stacks.redeploy", "all", nil)
+	d.recordStackActivity("all", "redeploy", nil)
 	return &web.ListOutput[dockerapi.RedeployResult]{Body: results}, nil
 }
 
@@ -470,12 +471,14 @@ func (d *Deps) handleStackRedeploy(ctx context.Context, in *nameInput) (*web.Dat
 	if err != nil {
 		web.LogError(web.RequestFrom(ctx), err)
 		d.Audit(ctx, "stack.redeploy", in.Name, err)
+		d.recordStackActivity(in.Name, "redeploy", err)
 		return nil, huma.Error500InternalServerError("redeploy failed")
 	}
 	if res.Action == "redeployed" {
 		d.Docker.InvalidateRemoteDigests()
 	}
 	d.Audit(ctx, "stack.redeploy", in.Name, nil)
+	d.recordStackActivity(in.Name, "redeploy", nil)
 	return &web.DataOutput[dockerapi.RedeployResult]{Body: res}, nil
 }
 
@@ -488,6 +491,7 @@ func (d *Deps) handleStackAction(ctx context.Context, in *nameInput, action stac
 		if err := d.Stacks.RunCompose(ctx, in.Name, args...); err != nil {
 			web.LogError(web.RequestFrom(ctx), err)
 			d.Audit(ctx, auditAction, in.Name, err)
+			d.recordStackActivity(in.Name, action.path, err)
 			return nil, huma.Error500InternalServerError("compose command failed")
 		}
 	}
@@ -495,6 +499,7 @@ func (d *Deps) handleStackAction(ctx context.Context, in *nameInput, action stac
 		d.Docker.InvalidateRemoteDigests()
 	}
 	d.Audit(ctx, auditAction, in.Name, nil)
+	d.recordStackActivity(in.Name, action.path, nil)
 	return web.OK(), nil
 }
 
@@ -517,6 +522,7 @@ func (d *Deps) handleStackActionStream(w http.ResponseWriter, r *http.Request, a
 		if err != nil {
 			web.LogError(r, err)
 			d.Audit(ctx, auditAction, name, err)
+			d.recordStackActivity(name, action.path, err)
 			if !headersSet {
 				web.WriteError(w, http.StatusInternalServerError, "failed to start compose command")
 				return
@@ -542,6 +548,7 @@ func (d *Deps) handleStackActionStream(w http.ResponseWriter, r *http.Request, a
 		}
 		if err := <-waitErr; err != nil {
 			d.Audit(ctx, auditAction, name, err)
+			d.recordStackActivity(name, action.path, err)
 			if _, writeErr := w.Write([]byte("data: Error: compose command failed: " + err.Error() + "\n\n")); writeErr != nil {
 				return
 			}
@@ -553,6 +560,7 @@ func (d *Deps) handleStackActionStream(w http.ResponseWriter, r *http.Request, a
 		d.Docker.InvalidateRemoteDigests()
 	}
 	d.Audit(ctx, auditAction, name, nil)
+	d.recordStackActivity(name, action.path, nil)
 }
 
 func (d *Deps) registerStacks(api huma.API, router chi.Router) {

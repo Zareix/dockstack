@@ -12,6 +12,7 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as PrivateRouteRouteImport } from './routes/_private/route'
 import { Route as AuthRouteRouteImport } from './routes/auth/route'
 import { Route as PrivateIndexRouteImport } from './routes/_private/index'
+import { Route as PrivateActivityRouteImport } from './routes/_private/activity'
 import { Route as PrivateContainersRouteImport } from './routes/_private/containers'
 import { Route as PrivateImagesRouteImport } from './routes/_private/images'
 import { Route as PrivateNetworksRouteImport } from './routes/_private/networks'
@@ -40,6 +41,11 @@ const AuthRouteRoute = AuthRouteRouteImport.update({
 const PrivateIndexRoute = PrivateIndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => PrivateRouteRoute,
+} as any)
+const PrivateActivityRoute = PrivateActivityRouteImport.update({
+  id: '/activity',
+  path: '/activity',
   getParentRoute: () => PrivateRouteRoute,
 } as any)
 const PrivateContainersRoute = PrivateContainersRouteImport.update({
@@ -122,6 +128,7 @@ export interface FileRoutesByFullPath {
   '/': typeof PrivateIndexRoute
   '/auth': typeof AuthRouteRouteWithChildren
   '/settings': typeof PrivateSettingsRouteRouteWithChildren
+  '/activity': typeof PrivateActivityRoute
   '/containers': typeof PrivateContainersRoute
   '/images': typeof PrivateImagesRoute
   '/networks': typeof PrivateNetworksRoute
@@ -138,6 +145,7 @@ export interface FileRoutesByFullPath {
   '/settings/': typeof PrivateSettingsIndexRoute
 }
 export interface FileRoutesByTo {
+  '/activity': typeof PrivateActivityRoute
   '/containers': typeof PrivateContainersRoute
   '/images': typeof PrivateImagesRoute
   '/networks': typeof PrivateNetworksRoute
@@ -159,6 +167,7 @@ export interface FileRoutesById {
   '/_private': typeof PrivateRouteRouteWithChildren
   '/auth': typeof AuthRouteRouteWithChildren
   '/_private/settings': typeof PrivateSettingsRouteRouteWithChildren
+  '/_private/activity': typeof PrivateActivityRoute
   '/_private/containers': typeof PrivateContainersRoute
   '/_private/images': typeof PrivateImagesRoute
   '/_private/networks': typeof PrivateNetworksRoute
@@ -181,6 +190,7 @@ export interface FileRouteTypes {
     | '/'
     | '/auth'
     | '/settings'
+    | '/activity'
     | '/containers'
     | '/images'
     | '/networks'
@@ -197,6 +207,7 @@ export interface FileRouteTypes {
     | '/settings/'
   fileRoutesByTo: FileRoutesByTo
   to:
+    | '/activity'
     | '/containers'
     | '/images'
     | '/networks'
@@ -217,6 +228,7 @@ export interface FileRouteTypes {
     | '/_private'
     | '/auth'
     | '/_private/settings'
+    | '/_private/activity'
     | '/_private/containers'
     | '/_private/images'
     | '/_private/networks'
@@ -260,6 +272,13 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/'
       preLoaderRoute: typeof PrivateIndexRouteImport
+      parentRoute: typeof PrivateRouteRoute
+    }
+    '/_private/activity': {
+      id: '/_private/activity'
+      path: '/activity'
+      fullPath: '/activity'
+      preLoaderRoute: typeof PrivateActivityRouteImport
       parentRoute: typeof PrivateRouteRoute
     }
     '/_private/containers': {
@@ -391,6 +410,7 @@ const PrivateSettingsRouteRouteWithChildren =
 
 interface PrivateRouteRouteChildren {
   PrivateSettingsRouteRoute: typeof PrivateSettingsRouteRouteWithChildren
+  PrivateActivityRoute: typeof PrivateActivityRoute
   PrivateContainersRoute: typeof PrivateContainersRoute
   PrivateImagesRoute: typeof PrivateImagesRoute
   PrivateNetworksRoute: typeof PrivateNetworksRoute
@@ -401,6 +421,7 @@ interface PrivateRouteRouteChildren {
 
 const PrivateRouteRouteChildren: PrivateRouteRouteChildren = {
   PrivateSettingsRouteRoute: PrivateSettingsRouteRouteWithChildren,
+  PrivateActivityRoute: PrivateActivityRoute,
   PrivateContainersRoute: PrivateContainersRoute,
   PrivateImagesRoute: PrivateImagesRoute,
   PrivateNetworksRoute: PrivateNetworksRoute,

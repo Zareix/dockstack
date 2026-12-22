@@ -16,6 +16,7 @@ Dockstack is a self-hosted web UI for managing Docker Compose stacks. Browse, ed
 - **Webhook redeploy** — pull and recreate one stack from CI or a Git hook (`POST /api/stacks/{name}/redeploy`), or recreate every running stack at once
 - **Image update detection** — per-stack badge when a newer image digest is available, with a streamed one-click update
 - **Drift detection** — per-stack badge when the compose file or `.env` no longer matches the running containers
+- **Activity feed** — recent Docker events (container die/OOM/restart, image pulls) and stack actions, kept in memory (cleared on restart)
 - **OIDC / OAuth login** — any OpenID Connect provider (Pocket ID, Authentik, etc.), plus passkeys
 - **Non-intrusive** — calls the Docker socket or plain `docker compose` commands under the hood; fully compatible with manual CLI usage, **no lock-in**
 

@@ -63,6 +63,10 @@ func main() {
 
 	server.StartAuthCleanupCron(cfg, store)
 
+	watcherCtx, watcherCancel := context.WithCancel(context.Background())
+	defer watcherCancel()
+	go app.WatchActivity(watcherCtx)
+
 	if cfg.DockerSystemPruneCron != "" {
 		server.StartPruneCron(cfg, app)
 	}
@@ -84,6 +88,7 @@ func main() {
 	stop := make(chan os.Signal, 1)
 	signal.Notify(stop, os.Interrupt, syscall.SIGTERM)
 	<-stop
+	watcherCancel()
 	slog.Info("shutting down...")
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()

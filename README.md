@@ -11,6 +11,7 @@ Self-hosted Docker Compose stack management UI. Browse, edit, start, stop, resta
 - **Webhook redeploy** — `POST /api/stacks/{name}/redeploy` pulls and recreates one stack's running services; `POST /api/stacks/redeploy` recreates all running services (via API key)
 - **Image update detection** — per-stack badge when a newer image digest is available, with a streamed one-click update (pull + recreate)
 - **Drift detection** — per-stack badge when the Compose file or `.env` no longer matches the running containers, with a one-click redeploy
+- **Activity feed** — in-memory feed of Docker events (container die/OOM/restart, image pulls) and stack actions, cleared on restart
 - **Auth** — email/username + password, passkeys (WebAuthn), OIDC / OAuth login, API keys
 - **Maintenance** — expired WebAuthn challenges and password reset tokens are cleaned up weekly (schedule via `AUTH_CLEANUP_CRON`); optional automatic `docker system prune` via `DOCKER_SYSTEM_PRUNE_CRON`
 - **Terminal & live logs** — WebSocket-based container terminal and stack log streaming
