@@ -2,6 +2,7 @@ import {
   DatabaseIcon,
   ImagesIcon,
   NetworkIcon,
+  PulseIcon,
   ShieldCheckIcon,
   ShippingContainerIcon,
   StackIcon,
@@ -121,6 +122,13 @@ export function CommandPalette() {
         value: "networks",
         icon: <NetworkIcon />,
         onSelect: () => run(() => navigate({ to: "/networks", search: {} })),
+      },
+      {
+        id: "page-activity",
+        label: "Activity",
+        value: "activity events history",
+        icon: <PulseIcon />,
+        onSelect: () => run(() => navigate({ to: "/activity" })),
       },
       {
         id: "page-settings-account",

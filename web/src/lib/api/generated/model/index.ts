@@ -4,6 +4,7 @@
  * Dockstack API
  */
 
+export * from './activityEvent.ts';
 export * from './apiError.ts';
 export * from './apiKeyResponse.ts';
 export * from './auditEntryResponse.ts';
@@ -20,6 +21,7 @@ export * from './createAPIKeyOutputBody.ts';
 export * from './createAPIKeyRequest.ts';
 export * from './createUserRequest.ts';
 export * from './forgotPasswordRequest.ts';
+export * from './getActivityParams.ts';
 export * from './getApiImagesStale200.ts';
 export * from './getAuditLogParams.ts';
 export * from './getImagesStale200.ts';
